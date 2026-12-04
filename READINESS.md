@@ -1,0 +1,56 @@
+# Prime eSports Manager readiness report
+
+## Repository audit
+
+The existing architecture already provides a guild-scoped interaction router, staff capabilities, role allowlists, protected members, owner-bound panel sessions, expiring confirmations, PostgreSQL case history, and temporary role reconciliation. Confirmed actions recheck staff permissions before execution. Temporary role removal requires Discord audit evidence that the bot still owns the grant. Leave uncertain assignments for staff review when that evidence is unavailable.
+
+The audit and Gateway queues have separate delivery state, bounded drains, and limited retries for Discord 429 and 5xx responses. An interrupted send becomes uncertain. Command and Gateway logs cover different sources and may still describe the same underlying change. Message events store metadata only. The manager already offers category configuration, test logs, persisted language preferences, and an ephemeral navigation flow.
+
+The moderation path previously posted separate pending and terminal embeds. The target thumbnail could fall back to the actor, and destructive events relied on member resolution after removal. The updated flow stores the available target username, display name, avatar URL, and Discord ID before kick, ban, or unban, retains pending records in PostgreSQL, sends terminal operation logs, and prefixes non-success titles with their status. Discord may stop serving a historical avatar URL if the underlying avatar is removed.
+
+Player DMs use the saved language and the configured fallback. The notifier claims an operation or assignment in PostgreSQL before sending, uses a stable Discord nonce, and records the outcome in the audit trail. A crash after claiming can leave an uncertain delivery. Kick and ban notices are attempted after the operation commits. Discord may refuse a DM once the player no longer shares a server with the bot. Existing staff notes are omitted because the input does not distinguish player-visible reasons from internal notes. Duration displays in cases, logs, and notices now use localized units.
+
+## Muted role configuration
+
+Discord combines all role overwrite denies, then all role overwrite allows, then applies per-member overwrites. An explicit **Verified → Send Messages → Allow** can therefore override **Muted → Send Messages → Deny**. The same rule applies to thread permissions, and Administrator bypasses channel overwrites. Role order does not resolve this conflict. The actual live overwrite configuration still needs owner inspection. [Discord permission hierarchy](https://support.discord.com/hc/en-us/articles/206141927-How-is-the-permission-hierarchy-structured)
+
+1. In a disposable category, allow **View Channel** and **Read Message History** for Verified. Keep **View Channel** denied for `@everyone` where unverified users must be excluded. Keep the intended entrance, rules and verification channels accessible to unverified members.
+2. For ordinary member chat, let **Send Messages**, **Create Public Threads**, **Create Private Threads**, and **Send Messages in Threads** inherit from the existing server-level player permissions. Enable server-level permissions only as needed. Remove conflicting channel-level allows for Verified and any other roles held by muted players, including conflicting member-specific allows.
+3. Give Muted explicit denies for those four permissions wherever ordinary players can write. Leave Muted viewing and reading permissions neutral. Apply the configuration to synced categories and review each unsynced child, forum and announcement channel individually. Check existing threads through their parent channel.
+4. Leave read-only channels read-only. Preserve intentional staff-only channel overrides. Avoid applying role mute to staff whose explicit posting permissions or Administrator access take precedence. If a shared role allow must stay, role-only mute cannot enforce a deny for members holding that role in that channel.
+5. Test with a non-admin account holding Verified and every ordinary player role. Verify normal access, assign Muted, then verify read access and denied sends, thread creation and thread replies. Repeat after automatic expiration and verify Verified remains assigned throughout. Ensure the Muted role is safely allowlisted and below the bot and operators. Native timeout remains a separate command with Discord's own restrictions.
+
+The existing lock command denies `@everyone`'s Send Messages overwrite and unlock restores its recorded value while retaining unrelated overwrite bits. A role or member allow can take precedence. Verify the effective channel permissions before relying on lock as a posting restriction.
+
+## Official integration research
+
+The public eSports page was reachable. Its public client, `/esports-site.js?v=88`, calls `/api/account/esports/me` and uses the official login and login verification endpoints. An anonymous GET to the profile endpoint returned HTTP 401. The authenticated response and nickname fields require authorized access to confirm. The client and official sources reviewed did not establish a supported redirect, callback, or profile exchange for this bot. [Official eSports site](https://esports.playprimetanki.com/) · [Public client script](https://esports.playprimetanki.com/esports-site.js?v=88)
+
+Prime Tanki documents Discord sign-in and account linking, and its privacy policy describes using the verified Discord ID to grant a Linked role on its own server. That is evidence of first-party linking. The site developer needs to confirm whether an approved partner interface exists. The public eSports profile can contain a user-supplied Discord name, which is unsuitable as proof of account ownership. [Official patch notes](https://playprimetanki.com/patch-notes-2-0) · [Prime Tanki privacy policy](https://playprimetanki.com/privacy)
+
+### Minimum contract for the website developer
+
+- Confirm an approved HTTPS authorization entry point, exact allowlisted callback URL, bot client registration and server-to-server code exchange. Reuse the official sign-in and Discord identity link if it can provide an independently authenticated Discord snowflake. If there is no approved interface, add only the authorization handoff and code exchange to the existing site.
+- Accept an opaque, high-entropy state and an S256 PKCE challenge. Complete Prime Tanki login on the official origin. Require the Discord identity independently through existing verified linking or Discord authorization initiated by the official site. Redirect to the configured callback with only the state and a short-lived, atomically single-use code. Bind the code to the client, callback and PKCE challenge.
+- On successful authenticated exchange return the official nickname and verified Discord snowflake. Confirm nickname validation, rename behavior and unlink rules. Add an opaque stable game account identifier if enforcing unique links or handling renames and account recovery requires it.
+- In the bot's existing PostgreSQL database, store a hashed state with guild, initiating Discord ID, expiry, and consumption state. Reject replay, stale or cross-guild sessions and mismatched independently verified Discord IDs. Rate-limit session creation and callbacks. A forwarded URL must never bind a differently authenticated Discord account.
+- Use the existing Express process for the HTTPS callback behind the deployment ingress. Apply nickname and Verified only after trusted exchange and fresh membership, role and hierarchy checks. Record and recover a partial Discord update without issuing a new grant from the same proof. Add migrations, least-privilege grants and integration tests once the contract is approved.
+
+The existing provider interface is a disabled integration seam. The contracts above are proposals for approval. The bot's verification button does not grant Verified using an entered nickname.
+
+The public panel now says **Verify** in each configured language, explains the intended account linking and shows availability. Discord application-command localization supports English and Russian, while the bot's own responses and panels also support Azerbaijani.
+
+## Owner checklist for a future test deployment
+
+1. Use a disposable account, channel and dedicated guild. Follow the Developer Portal permission and intent matrix in [MANAGEMENT.md](MANAGEMENT.md#discord-permissions-and-gateway-intents). Enable Server Members only if approved for member events. Keep Message Content and Presence disabled.
+2. Copy the environment template, use Node.js 24, set the dedicated guild and application IDs, and keep the database URL in secrets. If provisioning a new database, back it up before changes, run `npm run db:migrate` as the schema owner, and apply [the runtime grants](drizzle/grant-prime-bot.sql) as that owner. Run with `prime_bot`. Restore to an isolated instance when exercising recovery.
+3. Register commands using `npm run register:commands` for a fresh installation. Build with `npm run build` and start with `npm start` in a supervised single Node process. Give it outbound HTTPS to Discord and TLS PostgreSQL access. Set the health bind address for the ingress, check `/healthz` and `/readyz`, and verify readiness drops when a dependency is unavailable.
+4. Run the mute checklist above. Test each configured player DM action with saved languages and the fallback. Disable DMs on the test account, then verify the moderation action succeeds and the DM audit row records delivery failure. Test kick and ban with the fixture account and confirm the original target identity appears in the archived log.
+5. Test warn, timeout and removal, ban and unban, purge of recent messages, slowmode, and restoration of a lock alongside unrelated overwrite bits. Verify that ordinary members and stale confirmation buttons cannot perform mutations. Disable a logging category, restore it and use its test function.
+6. Set a short temporary role, restart the process, and verify expiration occurs once. Check that a pre-existing role is rejected and an ambiguous manual role change routes to staff review. Confirm public verification copy, English and Russian buttons, Verified channel access using a manually configured fixture, and safe behavior with official linking disabled.
+
+This update reuses existing schema, runtime grants and intents. Re-register commands in the test guild to expose the new optional player, role and history filters for `/role temporary`. The database integration tests use the checked-in migrations in an embedded PostgreSQL engine.
+
+## Remaining work
+
+Live Discord behavior, account-link semantics and Supabase runtime grants need verification in the owner's test environment. Expanded Manager navigation, moderation history search, configurable message bodies, a public notification reason field and end-to-end verification sessions remain open. The next phase should prioritize verification contract approval, the live mute/role matrix, and explicit player-visible reasons before broadening the Manager interface. Discord log and DM archives include identifiable user information. Review staff channel access and retention with the owner before production.

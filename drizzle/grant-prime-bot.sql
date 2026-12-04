@@ -1,0 +1,39 @@
+BEGIN;
+GRANT USAGE ON SCHEMA prime_manager TO prime_bot;
+
+GRANT SELECT, INSERT ON TABLE
+  prime_manager.guild_settings,
+  prime_manager.staff_policies,
+  prime_manager.role_policies,
+  prime_manager.log_destinations,
+  prime_manager.management_operations,
+  prime_manager.temporary_assignments,
+  prime_manager.audit_events
+TO prime_bot;
+
+GRANT UPDATE (next_case) ON prime_manager.guild_settings TO prime_bot;
+GRANT UPDATE (allowed) ON prime_manager.staff_policies TO prime_bot;
+GRANT UPDATE (assignable, protected) ON prime_manager.role_policies TO prime_bot;
+GRANT UPDATE (channel_id) ON prime_manager.log_destinations TO prime_bot;
+GRANT UPDATE (status, updated_at, result, data, expires_at)
+  ON prime_manager.management_operations TO prime_bot;
+GRANT UPDATE (status, updated_at, expires_at, retry_at, retries, revoked_by, revocation_reason, revoked_at, result)
+  ON prime_manager.temporary_assignments TO prime_bot;
+GRANT UPDATE (delivery, delivery_attempts, next_delivery_at) ON prime_manager.audit_events TO prime_bot;
+
+GRANT SELECT, INSERT ON TABLE
+  prime_manager.logging_policies,
+  prime_manager.gateway_logs,
+  prime_manager.entrance_settings,
+  prime_manager.entrance_messages
+TO prime_bot;
+GRANT UPDATE (enabled, retention_days, language) ON prime_manager.logging_policies TO prime_bot;
+GRANT UPDATE (delivery, attempts, next_attempt) ON prime_manager.gateway_logs TO prime_bot;
+GRANT DELETE ON prime_manager.gateway_logs TO prime_bot;
+GRANT UPDATE (config) ON prime_manager.entrance_settings TO prime_bot;
+GRANT UPDATE (message_id, state, updated_at) ON prime_manager.entrance_messages TO prime_bot;
+
+-- DELETE is limited to expirable passive logs. Case and audit records are preserved.
+-- Case numbering uses the guild_settings row. UUIDs use gen_random_uuid().
+-- No sequence grants are required. Retain the existing language_preferences grants.
+COMMIT;

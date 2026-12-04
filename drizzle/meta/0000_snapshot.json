@@ -1,0 +1,62 @@
+{
+  "id": "03d6d26a-7bc9-4b27-b187-5f839ad6f035",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "prime_manager.language_preferences": {
+      "name": "language_preferences",
+      "schema": "prime_manager",
+      "columns": {
+        "guild_id": {
+          "name": "guild_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "language": {
+          "name": "language",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "language_preferences_guild_id_user_id_pk": {
+          "name": "language_preferences_guild_id_user_id_pk",
+          "columns": ["guild_id", "user_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "language_preferences_supported_language": {
+          "name": "language_preferences_supported_language",
+          "value": "\"prime_manager\".\"language_preferences\".\"language\" in ('en', 'ru')"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {
+    "prime_manager": "prime_manager"
+  },
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}
