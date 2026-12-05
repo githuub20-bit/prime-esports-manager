@@ -19,6 +19,7 @@ import { categoryLabel } from "../logging/labels.js";
 import { logCategories } from "../logging/events.js";
 import { announcementCopy } from "../announcements/copy.js";
 import { copy as autoCopy } from "../automod/panel.js";
+import { registrationLabel } from "../verification/registration-panel.js";
 import {
   customId,
   panelViews,
@@ -29,12 +30,14 @@ import {
 export function label(language: Language, view: PanelView) {
   if (view === "announcements") return announcementCopy(language, "title");
   if (view === "automod") return autoCopy(language, "title");
+  if (view === "verification") return registrationLabel(language, "title");
   return view in suite
     ? t(language, view as keyof typeof suite)
     : wording(language, view as keyof typeof phrases);
 }
 const entranceFields = [...channelFields, ...roleFields] as const;
 export interface PanelDetails {
+  registrationAvailable?: boolean;
   member?: string | null;
   role?: string | null;
   blocked?: string[];
@@ -55,11 +58,16 @@ export function panelLayout(
   const navigation = new StringSelectMenuBuilder()
     .setCustomId(customId(session, "navigate"))
     .addOptions(
-      panelViews.map((name) => ({
-        label: label(language, name),
-        value: name,
-        default: name === view,
-      })),
+      panelViews
+        .filter(
+          (name) =>
+            name !== "verification" || details.registrationAvailable !== false,
+        )
+        .map((name) => ({
+          label: label(language, name),
+          value: name,
+          default: name === view,
+        })),
     );
   if (compact) {
     for (const key of ["home", "back", "refresh", "close"] as const)

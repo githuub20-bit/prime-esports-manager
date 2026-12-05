@@ -22,3 +22,7 @@ The future Vercel dashboard will use Discord OAuth2 for sign-in and the Render a
 5. Keep Vercel outside the database trust boundary. Render retains Discord credentials, the database connection, evidence access checks and case execution.
 
 Before implementing HTTP transport, add tests for verified session binding, capability revocation between requests, private evidence serialization, mutation replay and cross-guild input. Review Discord channel visibility and role hierarchy whenever a new action or staff view is introduced.
+
+# Verification management integration
+
+The future dashboard can use the v0.10.1 verification service for registration searches, statistics, history, nickname changes, restrictions, resets and recovery. Derive the guild and staff actor from the verified Discord session and authorize every operation again. Keep the same explicit confirmation and audit workflow as Manager. Enforce uniqueness in the shared PostgreSQL repository. Display `self_reported` as a Discord-linked registration with a player-reported game nickname, and require a stable account ID for an approved `official_prime_api` provider.

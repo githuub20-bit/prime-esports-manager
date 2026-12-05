@@ -68,6 +68,7 @@ export function createAudit(store: ManagementStore, logger: Logger) {
       }
       language = policy?.language ?? language;
       const automatic = event.category.startsWith("automod-");
+      const registration = event.category === "registration-logs";
       const destination =
         (await store.destination(guild.id, event.category)) ||
         (automatic
@@ -77,17 +78,19 @@ export function createAudit(store: ManagementStore, logger: Logger) {
         await state("unconfigured");
         return row;
       }
-      const channel = automatic
-        ? await guild.channels.fetch(destination, { force: true })
-        : await guild.channels.fetch(destination);
+      const channel =
+        automatic || registration
+          ? await guild.channels.fetch(destination, { force: true })
+          : await guild.channels.fetch(destination);
       const bot = guild.members.me;
       if (
         !channel?.isTextBased() ||
         !channel.isSendable() ||
-        (automatic &&
+        ((automatic || registration) &&
           !privateModerationDestination(
             channel,
             (await store.policies(guild.id)).staff,
+            registration ? "verification.logs" : "automod.history",
           )) ||
         !bot ||
         !channel

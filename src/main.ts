@@ -22,6 +22,12 @@ import { createAudit } from "./management/audit.js";
 import { createManagement } from "./management/service.js";
 import { createStorage } from "./storage.js";
 import { createAutoModeration } from "./automod/service.js";
+import { createRegistration } from "./verification/registration.js";
+import {
+  createRegistrationHttp,
+  registrationBody,
+  registrationPath,
+} from "./verification/registration-http.js";
 
 async function main() {
   let config;
@@ -100,13 +106,40 @@ async function main() {
         config.DISCORD_OAUTH_REDIRECT_URI,
       )
     : undefined;
-  const entrance = createEntrance(
+  const registration = config.ENABLE_SELF_SERVICE_VERIFICATION
+    ? createRegistration(
+        storage.management,
+        guildId,
+        (id) => entrance.get(id),
+        storage.getLanguage,
+        () => logger.warn("Verification player notification not delivered"),
+      )
+    : undefined;
+  const registrationHttp =
+    registration &&
+    config.DISCORD_OAUTH_REDIRECT_URI &&
+    config.VERIFICATION_SESSION_SECRET
+      ? createRegistrationHttp({
+          clientId: applicationId,
+          guildId,
+          redirectUri: config.DISCORD_OAUTH_REDIRECT_URI,
+          secret: config.VERIFICATION_SESSION_SECRET,
+          service: registration,
+          getGuild: () =>
+            started && !stopping && storage.isReady()
+              ? client.guilds.cache.get(guildId)
+              : undefined,
+          getLanguage: (id) => storage.getLanguage(guildId, id),
+        })
+      : undefined;
+  const entrance: ReturnType<typeof createEntrance> = createEntrance(
     storage.management,
     logging,
     logger,
     config.ENABLE_TEST_VERIFICATION,
     guildId,
-    discordOAuth?.begin,
+    registrationHttp?.begin ?? discordOAuth?.begin,
+    !!registrationHttp,
   );
   let worker: ReturnType<typeof setInterval> | undefined;
   let reconciling = false;
@@ -125,7 +158,10 @@ async function main() {
     database: storage.isReady(),
   });
   const app = createHealthApp(status, () => started && !stopping);
-  if (discordOAuth) app.get(discordCallbackPath, discordOAuth.callback);
+  if (registrationHttp) {
+    app.get(discordCallbackPath, registrationHttp.callback);
+    app.post(registrationPath, registrationBody, registrationHttp.submit);
+  } else if (discordOAuth) app.get(discordCallbackPath, discordOAuth.callback);
   const server = createServer(app);
   function emit(guild: Guild, event: LogEvent) {
     if (!started || stopping || guild.id !== guildId || !storage.isReady())
@@ -177,6 +213,7 @@ async function main() {
     storage.setLanguage,
     logger,
     automatic,
+    registration,
   );
   const route = createInteractionRouter({
     guildId,
@@ -184,6 +221,7 @@ async function main() {
     management,
     panel,
     entrance,
+    registrationEnabled: !!registrationHttp,
     record(event) {
       const guild = client.guilds.cache.get(guildId);
       if (guild) emit(guild, event);
@@ -295,6 +333,7 @@ async function main() {
           logging.drain(guild),
           auditDelivery.drain(guild),
           automatic.cleanup(),
+          registration?.worker(guild),
         ]).then((results) => {
           for (const result of results)
             if (result.status === "rejected")
@@ -343,6 +382,31 @@ async function main() {
       tick();
     }
     logger.info({ guildId }, "Discord Gateway ready");
+  });
+  function runVerification(task: Promise<void>) {
+    const handled = task.catch(() =>
+      logger.warn("Verification member event failed"),
+    );
+    inFlight.add(handled);
+    void handled.finally(() => inFlight.delete(handled));
+  }
+  client.on(Events.GuildMemberAdd, (target) => {
+    if (started && !stopping && registration && storage.isReady())
+      runVerification(registration.rejoin(target.guild, target));
+  });
+  client.on(Events.GuildMemberUpdate, (before, after) => {
+    if (
+      started &&
+      !stopping &&
+      registration &&
+      storage.isReady() &&
+      !before.partial
+    )
+      runVerification(registration.removedRole(before, after));
+  });
+  client.on(Events.GuildMemberRemove, (target) => {
+    if (started && !stopping && registration && storage.isReady())
+      runVerification(registration.departed(target));
   });
   client.on(Events.InteractionCreate, (interaction) => {
     if (!started || stopping) return;

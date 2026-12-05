@@ -9,6 +9,63 @@ const officialSite = "https://esports.playprimetanki.com/";
 const hash = (value: string) =>
   createHash("sha256").update(value).digest("base64url");
 
+export function discordAuthorizationUrl(
+  clientId: string,
+  redirectUri: string,
+  state: string,
+  verifier: string,
+) {
+  const url = new URL("https://discord.com/oauth2/authorize");
+  url.search = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    response_type: "code",
+    scope: "identify",
+    state,
+    code_challenge: hash(verifier),
+    code_challenge_method: "S256",
+    prompt: "consent",
+  }).toString();
+  return url.toString();
+}
+
+export async function exchangeDiscordIdentity(
+  clientId: string,
+  redirectUri: string,
+  code: string,
+  verifier: string,
+  request: typeof fetch = fetch,
+) {
+  const token = await request("https://discord.com/api/v10/oauth2/token", {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+    body: new URLSearchParams({
+      client_id: clientId,
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: redirectUri,
+      code_verifier: verifier,
+    }),
+  });
+  if (!token.ok) return;
+  const { access_token, token_type } = await token.json();
+  if (
+    typeof access_token !== "string" ||
+    typeof token_type !== "string" ||
+    token_type.toLowerCase() !== "bearer"
+  )
+    return;
+  const identity = await request("https://discord.com/api/v10/users/@me", {
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+    headers: { Authorization: "Bearer " + access_token },
+  });
+  if (!identity.ok) return;
+  const { id } = await identity.json();
+  if (typeof id === "string" && snowflakePattern.test(id)) return id;
+}
+
 export function validDiscordCallback(value: string) {
   try {
     const url = new URL(value);
@@ -118,33 +175,14 @@ export function createDiscordOAuth(
     )
       return show(400, "failed");
     try {
-      const token = await request("https://discord.com/api/v10/oauth2/token", {
-        method: "POST",
-        redirect: "error",
-        signal: AbortSignal.timeout(10_000),
-        body: new URLSearchParams({
-          client_id: clientId,
-          grant_type: "authorization_code",
-          code,
-          redirect_uri: redirectUri,
-          code_verifier: session.verifier,
-        }),
-      });
-      if (!token.ok) return show(502, "failed");
-      const { access_token, token_type } = await token.json();
-      if (
-        typeof access_token !== "string" ||
-        typeof token_type !== "string" ||
-        token_type.toLowerCase() !== "bearer"
-      )
-        return show(502, "failed");
-      const identity = await request("https://discord.com/api/v10/users/@me", {
-        redirect: "error",
-        signal: AbortSignal.timeout(10_000),
-        headers: { Authorization: "Bearer " + access_token },
-      });
-      if (!identity.ok) return show(502, "failed");
-      const { id } = await identity.json();
+      const id = await exchangeDiscordIdentity(
+        clientId,
+        redirectUri,
+        code,
+        session.verifier,
+        request,
+      );
+      if (!id) return show(502, "failed");
       if (id !== session.userId) return show(403, "mismatch");
       show(200, "success");
     } catch {
@@ -175,18 +213,7 @@ export function createDiscordOAuth(
         onClose,
       });
       byUser.set(userId, key);
-      const url = new URL("https://discord.com/oauth2/authorize");
-      url.search = new URLSearchParams({
-        client_id: clientId,
-        redirect_uri: redirectUri,
-        response_type: "code",
-        scope: "identify",
-        state,
-        code_challenge: hash(verifier),
-        code_challenge_method: "S256",
-        prompt: "consent",
-      }).toString();
-      return url.toString();
+      return discordAuthorizationUrl(clientId, redirectUri, state, verifier);
     },
   };
 }

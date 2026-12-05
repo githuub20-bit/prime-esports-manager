@@ -45,7 +45,13 @@ GRANT UPDATE (revision, policy) ON prime_manager.automod_policies TO prime_bot;
 GRANT UPDATE (status, review, point, deleted, warned, timed_out, operation_id, case_number, evidence, evidence_until)
   ON prime_manager.automod_incidents TO prime_bot;
 
--- DELETE is limited to expirable passive logs and saved templates.
+GRANT SELECT, INSERT ON prime_manager.verification_registrations, prime_manager.verification_history, prime_manager.verification_settings, prime_manager.verification_sessions TO prime_bot;
+GRANT UPDATE (nickname, username, source, official_account_id, status, joined_at, retry_at, created_at, updated_at)
+  ON prime_manager.verification_registrations TO prime_bot;
+GRANT UPDATE (enabled) ON prime_manager.verification_settings TO prime_bot;
+GRANT UPDATE (key, phase, expires_at, created_at), DELETE ON prime_manager.verification_sessions TO prime_bot;
+
+-- DELETE is limited to expirable passive logs, saved templates and short-lived verification sessions.
 -- Case numbering uses the guild_settings row. UUIDs use gen_random_uuid().
 -- No sequence grants are required. Retain the existing language_preferences grants.
 COMMIT;

@@ -6,6 +6,12 @@ import { entranceSettings, loggingPolicies } from "./db/suite.js";
 import { guildSettings } from "./db/management.js";
 import { languagePreferences } from "./db/schema.js";
 import { autoPolicies, incidents } from "./db/automod.js";
+import {
+  registrations,
+  verificationHistory,
+  verificationSessions,
+  verificationSettings,
+} from "./db/verification.js";
 import type { Language } from "./localization.js";
 
 export function createStorage(uri: string, onError: (error: unknown) => void) {
@@ -44,6 +50,24 @@ export function createStorage(uri: string, onError: (error: unknown) => void) {
       .from(autoPolicies)
       .limit(0);
     await db.select({ guildId: incidents.guildId }).from(incidents).limit(0);
+    await Promise.all([
+      db
+        .select({ guildId: registrations.guildId })
+        .from(registrations)
+        .limit(0),
+      db
+        .select({ guildId: verificationHistory.guildId })
+        .from(verificationHistory)
+        .limit(0),
+      db
+        .select({ guildId: verificationSessions.guildId })
+        .from(verificationSessions)
+        .limit(0),
+      db
+        .select({ guildId: verificationSettings.guildId })
+        .from(verificationSettings)
+        .limit(0),
+    ]);
   }
 
   async function monitor() {

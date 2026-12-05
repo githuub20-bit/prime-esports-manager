@@ -21,6 +21,10 @@ import {
 } from "../automod/labels.js";
 import { actions as autoActions } from "../automod/policy.js";
 import {
+  registrationEventLabel,
+  registrationLabel,
+} from "../verification/registration-panel.js";
+import {
   autoLogCategories,
   logCategories,
   type LogCategory,
@@ -155,6 +159,7 @@ export async function renderLog(
   language: Language,
   event: EventPresentation,
 ) {
+  const registration = event.category === "registration-logs";
   const outcomeLabel = event.action.startsWith("automod.")
     ? autoOutcomeLabel
     : stateLabel;
@@ -404,6 +409,18 @@ export async function renderLog(
     embed.setFooter({
       text: categoryLabel(language, event.category as LogCategory),
     });
+  if (registration) {
+    embed.setTitle(registrationEventLabel(language, event.action));
+    embed.setFooter({ text: registrationLabel(language, "logs") });
+    const nickname = event.state?.registeredNickname;
+    const before = event.state?.priorNickname;
+    if (typeof nickname === "string" && /^[A-Za-z0-9_.-]{3,15}$/.test(nickname))
+      embed.addFields({
+        name: registrationLabel(language, "nickname"),
+        value:
+          typeof before === "string" ? before + " → " + nickname : nickname,
+      });
+  }
   embed.addFields(
     {
       name: wording(language, "actor"),

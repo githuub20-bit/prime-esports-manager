@@ -43,6 +43,8 @@ import {
 import { announcementCopy } from "../announcements/copy.js";
 import { autoPanel, copy as autoCopy } from "../automod/panel.js";
 import type { AutoModeration } from "../automod/service.js";
+import type { RegistrationService } from "../verification/registration.js";
+import { registrationPanel } from "../verification/registration-panel.js";
 import { announcementCapabilities } from "../management/policy.js";
 import { t } from "../localization/suite.js";
 import { ui } from "../localization/workflows.js";
@@ -136,6 +138,7 @@ const viewPolicies: Partial<Record<PanelView, Capability[]>> = {
   audit: ["audit.read"],
   logging: ["configure"],
   automod: ["automod.view"],
+  verification: ["verification.view"],
   entrance: ["configure"],
   server: ["configure"],
   announcements: [...announcementCapabilities].filter(
@@ -165,11 +168,15 @@ export function createManagerPanel(
   ) => Promise<void>,
   logger: Logger,
   autoModeration?: AutoModeration,
+  registration?: RegistrationService,
 ) {
   const sessions = createSessions();
   const audit = createAudit(store, logger);
   const announcements = announcementPanel(createAnnouncements(store, audit));
   const automatic = autoModeration ? autoPanel(autoModeration) : undefined;
+  const verification = registration
+    ? registrationPanel(registration)
+    : undefined;
   const studioAccess = new WeakMap<
     PanelSession,
     { language: Language; capabilities: ReadonlySet<Capability> }
@@ -234,7 +241,9 @@ export function createManagerPanel(
     let more = false;
     let selectedChannel: string | undefined;
     const directory = entityDirectory(guild, true);
-    const details: PanelDetails = {};
+    const details: PanelDetails = {
+      registrationAvailable: !!verification && allowed("verification.view"),
+    };
     const rows = (lines: string[]) => {
       more = lines.length > pageSize;
       embed.setDescription(
@@ -830,6 +839,12 @@ export function createManagerPanel(
         .setDescription(view.description);
       layout.components.push(...view.components);
     }
+    if (view === "verification") {
+      requireCondition(verification, "missing");
+      const page = await verification.render(guild, session, language, allowed);
+      embed.setTitle(page.title).setDescription(page.description);
+      layout.components.push(...page.components);
+    }
     if (view !== "announcements") return layout;
     const studio = await announcements.render(
       guild,
@@ -1191,6 +1206,35 @@ export function createManagerPanel(
           (interaction.isStringSelectMenu() && action === "choose-form");
         const { guild, actor, allowed } = await principal(interaction, direct);
         requireCondition(viewAllowed(session.view, allowed));
+        if (action.startsWith("verify-")) {
+          requireCondition(
+            verification &&
+              session.view === "verification" &&
+              (interaction.isButton() ||
+                interaction.isModalSubmit() ||
+                interaction.isStringSelectMenu() ||
+                interaction.isUserSelectMenu()),
+          );
+          const outcome = await verification.handle(
+            interaction,
+            guild,
+            session,
+            language,
+            action,
+          );
+          if (outcome === "modal") return;
+          session.revision++;
+          await interaction.editReply(
+            await build(
+              guild,
+              language,
+              session,
+              allowed,
+              actor as GuildMember,
+            ),
+          );
+          return;
+        }
         if (action.startsWith("auto-")) {
           requireCondition(
             automatic &&
@@ -1793,7 +1837,13 @@ export function createManagerPanel(
             const config = await entrance.get(guild.id);
             for (const slot of ["entrance", "verification"] as const)
               await interaction.followUp({
-                ...entranceMessage(config, slot, t(language, "preview"), true),
+                ...entranceMessage(
+                  config,
+                  slot,
+                  t(language, "preview"),
+                  true,
+                  !!registration,
+                ),
                 flags: MessageFlags.Ephemeral,
               });
             return;

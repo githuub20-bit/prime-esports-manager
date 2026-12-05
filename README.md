@@ -35,7 +35,9 @@ Set `PLAYER_DM_ACTIONS` to a comma-separated subset of `warn,timeout,untimeout,k
 
 ## Manual GitHub and Render setup
 
-Version 0.10.0 adds private **Auto Moderation** in `/manager`. It starts disabled, includes a rule simulator and can record incidents in Monitor only before staff enable enforcement. See the [Auto Moderation operator guide](AUTO-MODERATION.md) and the [future dashboard integration plan](WEB-DASHBOARD-PLAN.md).
+Version 0.10.1 adds optional self-service Discord registration with a player-reported Prime Tanki nickname. See the [Verification Management and rollout guide](VERIFICATION.md).
+
+**Auto Moderation** in `/manager` starts disabled, includes a rule simulator and can record incidents in Monitor only before staff enable enforcement. See the [Auto Moderation operator guide](AUTO-MODERATION.md) and the [future dashboard integration plan](WEB-DASHBOARD-PLAN.md).
 
 The private **Professional Embed Studio** remains available in `/manager` for messages, embeds and bilingual information panels. See the [Studio workflow](ANNOUNCEMENTS.md).
 

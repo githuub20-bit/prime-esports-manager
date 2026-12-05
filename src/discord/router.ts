@@ -52,6 +52,7 @@ type Dependencies = Omit<RouteContext, "language"> & {
   readonly logger: Logger;
   readonly panel?: ManagerPanel;
   readonly entrance?: Entrance;
+  readonly registrationEnabled?: boolean;
   readonly record?: (event: LogEvent) => void;
   readonly getLanguage: (guildId: string, userId: string) => Promise<unknown>;
 };
@@ -195,6 +196,7 @@ export function createInteractionRouter(deps: Dependencies) {
       const direct =
         studioModal ||
         (interaction.isButton() && action.startsWith("auto-form-")) ||
+        (interaction.isButton() && action.startsWith("verify-form-")) ||
         (interaction.isButton() && isPanelForm(interaction.customId)) ||
         (interaction.isStringSelectMenu() && action === "choose-form");
       await dispatch(interaction, {
@@ -204,7 +206,9 @@ export function createInteractionRouter(deps: Dependencies) {
         updateMessage:
           !direct &&
           (!interaction.isModalSubmit() ||
-            /^(submit-logging$|ann-submit-|auto-submit-)/.test(action)),
+            /^(submit-logging$|ann-submit-|auto-submit-|verify-submit-)/.test(
+              action,
+            )),
         run: (input, { language }) => panel.interact(input, language),
       });
       return;
@@ -227,11 +231,19 @@ export function createInteractionRouter(deps: Dependencies) {
               input.id,
               () => input.deleteReply(),
             );
-            const instructions = {
-              en: "Discord identity test. You can sign in on the official eSports site separately. This test confirms only your Discord account.",
-              ru: "Проверка аккаунта Discord. На официальный сайт eSports можно войти отдельно. Здесь подтверждается только аккаунт Discord.",
-              az: "Discord hesabının yoxlanması. Rəsmi eSports saytına ayrıca daxil ola bilərsiniz. Burada yalnız Discord hesabı təsdiqlənir.",
-            }[language];
+            const instructions = (
+              deps.registrationEnabled
+                ? {
+                    en: "Authorize your Discord account, then enter your own current Prime Tanki nickname to register.",
+                    ru: "Авторизуйте свой аккаунт Discord, затем введите свой текущий игровой ник Prime Tanki.",
+                    az: "Discord hesabınızı təsdiqləyin və qeydiyyat üçün Prime Tanki-dəki öz cari ləqəbinizi daxil edin.",
+                  }
+                : {
+                    en: "Discord identity test. You can sign in on the official eSports site separately. This test confirms only your Discord account.",
+                    ru: "Проверка аккаунта Discord. На официальный сайт eSports можно войти отдельно. Здесь подтверждается только аккаунт Discord.",
+                    az: "Discord hesabının yoxlanması. Rəsmi eSports saytına ayrıca daxil ola bilərsiniz. Burada yalnız Discord hesabı təsdiqlənir.",
+                  }
+            )[language];
             if (authorizationUrl) {
               const label = {
                 en: "Authorize Discord",

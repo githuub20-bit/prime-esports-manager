@@ -102,6 +102,7 @@ export function entranceMessage(
   slot: Slot,
   marker: string,
   preview = false,
+  selfService = false,
 ) {
   const languages: Language[] = config.publicAz
     ? ["en", "ru", "az"]
@@ -130,8 +131,15 @@ export function entranceMessage(
           ]
         : [
             copy?.instructions ?? "",
-            t(locale, "defaultVerify"),
-            t(locale, "pending"),
+            ...(selfService
+              ? [
+                  {
+                    en: "Select **Finish authorization** to confirm your Discord identity. Then submit your own current Prime Tanki nickname to request server access. Contact staff if it changes.",
+                    ru: "Нажмите **Завершить авторизацию**, подтвердите аккаунт Discord и укажите свой текущий игровой ник Prime Tanki. Если ник изменится, обратитесь к сотрудникам.",
+                    az: "**Avtorizasiyanı tamamla** düyməsi ilə Discord hesabınızı təsdiqləyin və Prime Tanki-dəki öz cari ləqəbinizi yazın. Ləqəb dəyişərsə, heyətə müraciət edin.",
+                  }[locale],
+                ]
+              : [t(locale, "defaultVerify"), t(locale, "pending")]),
           ];
     embed.addFields({
       name: label,
@@ -168,7 +176,8 @@ export function createEntrance(
     guildId: string,
     userId: string,
     onClose?: () => Promise<unknown>,
-  ) => string | undefined,
+  ) => string | undefined | Promise<string | undefined>,
+  selfService = false,
 ) {
   const db = store.db;
   const audit = createAudit(store, logger);
@@ -308,7 +317,9 @@ export function createEntrance(
         .returning();
       requireCondition(claimed, "conflict");
       try {
-        await message.edit(entranceMessage(config, slot, current.marker));
+        await message.edit(
+          entranceMessage(config, slot, current.marker, false, selfService),
+        );
         await db
           .update(entranceMessages)
           .set({ messageId: message.id, state: "ready", updatedAt: new Date() })
@@ -343,7 +354,7 @@ export function createEntrance(
           row.author.id === guild.client.user.id &&
           row.embeds.some((embed) => embed.footer?.text === marker),
       );
-      const payload = entranceMessage(config, slot, marker);
+      const payload = entranceMessage(config, slot, marker, false, selfService);
       const message = previous
         ? await previous.edit(payload)
         : await channel.send({

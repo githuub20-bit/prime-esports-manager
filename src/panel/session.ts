@@ -19,6 +19,7 @@ export const panelViews = [
   "status",
   "announcements",
   "automod",
+  "verification",
 ] as const;
 export type PanelView = (typeof panelViews)[number];
 export interface MutationInput {

@@ -160,6 +160,7 @@ export async function destinationChannel(
 export function privateModerationDestination(
   channel: GuildTextBasedChannel,
   policies: Policy[],
+  capability: Capability = "automod.history",
 ) {
   const { guild } = channel;
   if (
@@ -180,7 +181,7 @@ export function privateModerationDestination(
       role.permissions.has(P.Administrator),
       new Set([role.id]),
       policies,
-      "automod.history",
+      capability,
     );
   });
 }

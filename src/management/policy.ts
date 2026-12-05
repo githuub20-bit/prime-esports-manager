@@ -38,6 +38,15 @@ export const capabilities = [
   "automod.punishment",
   "automod.logs",
   "automod.mode",
+  "verification.view",
+  "verification.search",
+  "verification.history",
+  "verification.nickname",
+  "verification.recover",
+  "verification.restrict",
+  "verification.reset",
+  "verification.logs",
+  "verification.settings",
 ] as const;
 export type Capability = (typeof capabilities)[number];
 export type Policy = { roleId: string; capability: string; allowed: boolean };

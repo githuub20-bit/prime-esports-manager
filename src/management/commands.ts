@@ -241,7 +241,10 @@ config.addSubcommand((sub) =>
         .addChoices(
           ...capabilities
             .filter(
-              (value) => value !== "configure" && !value.startsWith("automod."),
+              (value) =>
+                value !== "configure" &&
+                !value.startsWith("automod.") &&
+                !value.startsWith("verification."),
             )
             .map((value) => ({ name: value, value })),
         ),

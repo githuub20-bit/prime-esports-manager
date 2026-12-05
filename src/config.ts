@@ -91,6 +91,11 @@ const runtimeSchema = discordSchema.extend({
     .enum(["true", "false"])
     .default("false")
     .transform((value) => value === "true"),
+  ENABLE_SELF_SERVICE_VERIFICATION: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
+  VERIFICATION_SESSION_SECRET: z.string().min(43).max(256).optional(),
   HOST: z
     .string()
     .refine((value) => isIP(value) !== 0)
@@ -114,7 +119,17 @@ function validate<T>(schema: z.ZodType<T>, env: NodeJS.ProcessEnv): T {
 }
 
 export function parseConfig(env: NodeJS.ProcessEnv) {
-  return validate(runtimeSchema, env);
+  const config = validate(runtimeSchema, env);
+  if (
+    config.ENABLE_SELF_SERVICE_VERIFICATION &&
+    (!config.DISCORD_OAUTH_REDIRECT_URI ||
+      !config.VERIFICATION_SESSION_SECRET ||
+      !config.ENABLE_MEMBER_EVENTS)
+  )
+    throw new Error(
+      "Self-service verification requires DISCORD_OAUTH_REDIRECT_URI, VERIFICATION_SESSION_SECRET and ENABLE_MEMBER_EVENTS=true",
+    );
+  return config;
 }
 
 export function parseDatabaseUrl(env: NodeJS.ProcessEnv) {
