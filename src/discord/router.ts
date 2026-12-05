@@ -96,16 +96,18 @@ export function createInteractionRouter(deps: Dependencies) {
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       }
 
-      try {
-        language = resolveLanguage(
-          await deps.getLanguage(deps.guildId, interaction.user.id),
-          interaction.locale,
-        );
-      } catch (error) {
-        deps.logger.warn(
-          errorDetails(error),
-          "Language preference lookup failed",
-        );
+      if (!route.useSessionLanguage) {
+        try {
+          language = resolveLanguage(
+            await deps.getLanguage(deps.guildId, interaction.user.id),
+            interaction.locale,
+          );
+        } catch (error) {
+          deps.logger.warn(
+            errorDetails(error),
+            "Language preference lookup failed",
+          );
+        }
       }
       if (interaction.isChatInputCommand())
         deps.record?.({
@@ -125,7 +127,16 @@ export function createInteractionRouter(deps: Dependencies) {
           actorId: interaction.user.id,
         });
       deps.logger.error(
-        { ...errorDetails(error), interactionId: interaction.id },
+        {
+          ...errorDetails(error),
+          interactionId: interaction.id,
+          acknowledgement: interaction.deferred
+            ? "deferred"
+            : interaction.replied
+              ? "replied"
+              : "pending",
+          elapsedMs: Date.now() - interaction.createdTimestamp,
+        },
         "Interaction failed",
       );
       const payload = {
@@ -179,15 +190,16 @@ export function createInteractionRouter(deps: Dependencies) {
       isPanelComponent(interaction.customId)
     ) {
       const action = interaction.customId.split(":")[2] ?? "";
+      const studioModal =
+        interaction.isButton() && opensAnnouncementForm(action);
       const direct =
+        studioModal ||
         (interaction.isButton() && isPanelForm(interaction.customId)) ||
-        (interaction.isStringSelectMenu() &&
-          (action === "choose-form" ||
-            (action === "ann-form" &&
-              opensAnnouncementForm(interaction.values[0]))));
+        (interaction.isStringSelectMenu() && action === "choose-form");
       await dispatch(interaction, {
         access: "member",
         direct,
+        useSessionLanguage: studioModal,
         updateMessage:
           !direct &&
           (!interaction.isModalSubmit() ||

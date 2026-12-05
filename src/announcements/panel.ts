@@ -3,14 +3,18 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  ChannelSelectMenuBuilder,
   LabelBuilder,
   ModalBuilder,
   StringSelectMenuBuilder,
+  RoleSelectMenuBuilder,
   TextInputBuilder,
   TextInputStyle,
   type ButtonInteraction,
+  type ChannelSelectMenuInteraction,
   type Guild,
   type ModalSubmitInteraction,
+  type RoleSelectMenuInteraction,
   type StringSelectMenuInteraction,
 } from "discord.js";
 import {
@@ -31,8 +35,15 @@ import {
   historyPageSize,
   type Publication,
 } from "./service.js";
-import { requireCondition, snowflakePattern } from "../management/discord.js";
-import type { Capability } from "../management/policy.js";
+import {
+  destinationChannelTypes,
+  requireCondition,
+  snowflakePattern,
+} from "../management/discord.js";
+import {
+  announcementCapabilities,
+  type Capability,
+} from "../management/policy.js";
 import type { Language } from "../localization.js";
 import { languageIndex, t } from "../localization/suite.js";
 import { entityName } from "../discord/entities.js";
@@ -40,7 +51,11 @@ import { customId, type PanelSession } from "../panel/session.js";
 
 type CopyKey = Parameters<typeof announcementCopy>[1];
 type Input =
-  ButtonInteraction | StringSelectMenuInteraction | ModalSubmitInteraction;
+  | ButtonInteraction
+  | StringSelectMenuInteraction
+  | ModalSubmitInteraction
+  | ChannelSelectMenuInteraction
+  | RoleSelectMenuInteraction;
 type Section =
   "send" | "embed" | "edit" | "delete" | "history" | "templates" | "settings";
 type Form =
@@ -52,7 +67,6 @@ type Form =
   | "link"
   | "find"
   | "filter"
-  | "allowlist"
   | "log"
   | "save"
   | "duplicate";
@@ -63,9 +77,9 @@ export class AnnouncementPanelError extends Error {
   }
 }
 
-export function opensAnnouncementForm(value: string | undefined) {
-  return (
-    !!value && !["preview", "discard", "prev", "next", "remove"].includes(value)
+export function opensAnnouncementForm(action: string) {
+  return /^ann-open-(content|body|media|footer|field|link|find|filter|log|save|duplicate)$/.test(
+    action,
   );
 }
 const sections: Record<Section, Capability> = {
@@ -109,6 +123,11 @@ export interface AnnouncementSession {
   publishAttempt?: { fingerprint: string; key: string };
   templateId?: string;
   templateName?: string;
+  settingsView?: "channels" | "roles";
+  pendingChannels?: string[];
+  staffRole?: string;
+  staffCapability?: (typeof announcementCapabilities)[number];
+  choosingChannel?: boolean;
   page: number;
   filters: { channel?: string; actor?: string; status?: string };
 }
@@ -133,6 +152,7 @@ export function announcementPanel(
     const allowedSection =
       a.section && allowed(sections[a.section]) ? a.section : undefined;
     const components = base.components;
+    components.length = 0;
     const buttons = (...buttons: ButtonBuilder[]) =>
       components.push(
         new ActionRowBuilder<ButtonBuilder>().addComponents(buttons),
@@ -158,6 +178,35 @@ export function announcementPanel(
       keys.map((key) => ({ label: l(key), value: key }));
     const embed = base.embeds[0]!;
     const draft = a.draft;
+    buttons(
+      button("home", "studio"),
+      new ButtonBuilder()
+        .setCustomId(customId(session, "back"))
+        .setLabel(t(language, "back"))
+        .setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder()
+        .setCustomId(customId(session, "close"))
+        .setLabel(t(language, "close"))
+        .setStyle(ButtonStyle.Secondary),
+    );
+    if (!allowedSection) {
+      const actions = (Object.keys(sections) as Section[])
+        .filter((key) => allowed(sections[key]))
+        .map((key) =>
+          button(
+            "go-" + key,
+            key,
+            key === "send" || key === "embed"
+              ? ButtonStyle.Primary
+              : ButtonStyle.Secondary,
+          ),
+        );
+      if (actions.length) buttons(...actions.slice(0, 2));
+      if (actions.length > 2) buttons(...actions.slice(2));
+      embed.setDescription(l("intro"));
+      return base;
+    }
+    embed.setTitle(l("title") + " · " + l(allowedSection));
     if (
       a.preview &&
       allowedSection &&
@@ -171,12 +220,14 @@ export function announcementPanel(
       const controls = [
         button(
           "confirm",
-          "confirm",
+          allowedSection === "send" || allowedSection === "embed"
+            ? "publish"
+            : "confirm",
           allowedSection === "delete"
             ? ButtonStyle.Danger
             : ButtonStyle.Success,
         ),
-        button("cancel", "cancel"),
+        button("cancel", allowedSection === "delete" ? "cancel" : "editDraft"),
       ];
       if (
         payload &&
@@ -211,14 +262,9 @@ export function announcementPanel(
         };
       return { ...base, content: payload?.content || null };
     }
-    embed.setDescription(allowedSection ? l("draft") : l("intro"));
-    select(
-      "menu",
-      Object.entries(sections).flatMap(([key, capability]) =>
-        allowed(capability) ? options([key as Section]) : [],
-      ),
-    );
+    embed.setDescription(l("draft"));
     const forms: Form[] = [];
+    const composerControls: ButtonBuilder[] = [];
     const shortcuts: Option[] = [];
     if (allowedSection === "history") {
       const rows = await service.history(
@@ -293,10 +339,102 @@ export function announcementPanel(
     } else if (allowedSection === "settings") {
       try {
         const channels = await service.channels(guild.id);
-        forms.push("allowlist", "log");
         embed.setDescription(
           channels.map((id) => "<#" + id + ">").join(" · ") || l("noChannels"),
         );
+        if (a.settingsView === "channels") {
+          const selected = a.pendingChannels ?? channels;
+          embed.setDescription(
+            l("selectChannels") +
+              "\n" +
+              selected.map((id) => "<#" + id + ">").join(" · "),
+          );
+          const menu = new ChannelSelectMenuBuilder()
+            .setCustomId(customId(session, "ann-settings-channel"))
+            .setPlaceholder(l("channels"))
+            .setMinValues(0)
+            .setMaxValues(25)
+            .addChannelTypes(...destinationChannelTypes);
+          // A removed channel must not make the entire settings response invalid.
+          const existing = await guild.channels.fetch();
+          menu.setDefaultChannels(selected.filter((id) => existing.has(id)));
+          components.push(
+            new ActionRowBuilder<ChannelSelectMenuBuilder>().addComponents(
+              menu,
+            ),
+          );
+          const controls = [button("clear-channels", "clearChannels")];
+          if (a.pendingChannels)
+            controls.unshift(
+              button("save-channels", "saveChannels", ButtonStyle.Success),
+            );
+          buttons(...controls);
+        } else if (a.settingsView === "roles" && allowed("configure")) {
+          const role = new RoleSelectMenuBuilder()
+            .setCustomId(customId(session, "ann-role"))
+            .setPlaceholder(l("pickRole"));
+          if (a.staffRole && guild.roles.cache.has(a.staffRole))
+            role.setDefaultRoles(a.staffRole);
+          components.push(
+            new ActionRowBuilder<RoleSelectMenuBuilder>().addComponents(role),
+          );
+          if (a.staffRole) {
+            const policies = await service.staffPermissions(
+              guild,
+              session.owner,
+              a.staffRole,
+            );
+            const choices = new Map<string, string>(
+              Object.entries(sections).map(([key, cap]) => [
+                cap,
+                l(key as Section),
+              ]),
+            );
+            choices.set("announcement.mentions", l("mass"));
+            embed.setDescription(
+              announcementCapabilities
+                .map((cap) => {
+                  const policy = policies.find(
+                    (item) => item.capability === cap,
+                  );
+                  return (
+                    "**" +
+                    choices.get(cap) +
+                    "** · " +
+                    l(
+                      policy
+                        ? policy.allowed
+                          ? "allow"
+                          : "deny"
+                        : "inherited",
+                    )
+                  );
+                })
+                .join("\n"),
+            );
+            select(
+              "capability",
+              announcementCapabilities.map((cap) => ({
+                label: choices.get(cap)!,
+                value: cap,
+                default: a.staffCapability === cap,
+              })),
+              l("pickCapability"),
+            );
+            if (a.staffCapability)
+              buttons(
+                button("allow", "allow", ButtonStyle.Success),
+                button("deny", "deny", ButtonStyle.Danger),
+              );
+          } else embed.setDescription(l("pickRole"));
+        } else {
+          const settings = [
+            button("channels", "channels", ButtonStyle.Primary),
+            button("open-log", "log"),
+          ];
+          if (allowed("configure")) settings.push(button("roles", "roles"));
+          buttons(...settings);
+        }
       } catch (error) {
         const issue = announcementStorageIssue(error);
         if (!issue) throw error;
@@ -335,11 +473,17 @@ export function announcementPanel(
     ) {
       forms.push("find");
     } else if (allowedSection && draft) {
-      forms.push("content", "media");
-      if (draft.type === "embed") forms.push("body", "footer", "field", "link");
+      const canCompose =
+        allowedSection === "edit" || (!!a.channelId && !a.choosingChannel);
+      if (canCompose) {
+        if (draft.type === "embed") forms.push("body");
+        forms.push("content", "media");
+        if (draft.type === "embed") forms.push("footer", "field", "link");
+      }
       if (a.channelId)
         embed.setDescription("<#" + a.channelId + ">\n" + l("draft"));
-      if (allowedSection !== "edit") {
+      if (allowedSection !== "edit" && !canCompose) {
+        embed.setDescription(l("pickChannel"));
         try {
           const { configured, available } = await service.destinations(
             guild,
@@ -369,7 +513,15 @@ export function announcementPanel(
             buttons(button("settings", "settings"));
         }
       }
-      if (allowedSection === "edit") forms.push("find");
+      if (canCompose) {
+        composerControls.push(
+          button("preview", "preview", ButtonStyle.Primary),
+          button("discard", "discard"),
+        );
+        if (allowedSection === "edit")
+          composerControls.push(button("open-find", "find"));
+        else composerControls.push(button("change-channel", "changeChannel"));
+      }
     }
     if (
       draft &&
@@ -392,17 +544,33 @@ export function announcementPanel(
           value: refs.join("\n").slice(0, 1024),
         });
     }
-    if ((forms.length || shortcuts.length) && components.length < 5) {
-      const entries = [...options(forms), ...shortcuts];
-      if (
-        draft &&
-        (allowedSection === "send" ||
-          allowedSection === "embed" ||
-          allowedSection === "edit")
-      )
-        entries.push(...options(["preview", "discard"]));
-      select("form", entries);
-    }
+    const formButtons = forms.map((form) =>
+      button(
+        "open-" + form,
+        draft?.type === "text" && form === "content"
+          ? "write"
+          : draft?.type === "text" && form === "media"
+            ? "imageOnly"
+            : form,
+        form === "body" || (form === "content" && draft?.type === "text")
+          ? ButtonStyle.Primary
+          : ButtonStyle.Secondary,
+      ),
+    );
+    for (const shortcut of shortcuts)
+      formButtons.push(
+        button(
+          "template-" + shortcut.value,
+          shortcut.value === "remove"
+            ? "removeTemplate"
+            : shortcut.value === "prev"
+              ? "previous"
+              : "next",
+        ),
+      );
+    for (let i = 0; i < formButtons.length; i += 5)
+      buttons(...formButtons.slice(i, i + 5));
+    if (composerControls.length) buttons(...composerControls);
     return base;
   }
 
@@ -421,18 +589,21 @@ export function announcementPanel(
       ? interaction.values[0]
       : undefined;
     const draft = a.draft;
-    if (action === "ann-settings" && interaction.isButton()) {
-      requireCondition(allowed(sections.settings));
-      a.section = "settings";
+    if (action === "ann-home" && interaction.isButton()) {
+      delete a.section;
       delete a.preview;
-    } else if (action === "ann-menu") {
+    } else if (
+      interaction.isButton() &&
+      (action.startsWith("ann-go-") || action === "ann-settings")
+    ) {
+      const next = (
+        action === "ann-settings" ? "settings" : action.slice(7)
+      ) as Section;
       requireCondition(
-        chosen &&
-          Object.hasOwn(sections, chosen) &&
-          allowed(sections[chosen as Section]),
+        Object.hasOwn(sections, next) && allowed(sections[next]),
       );
-      const next = chosen as Section;
       if (next === "send" || next === "embed") {
+        if (a.existing) delete a.channelId;
         if (
           a.existing ||
           a.draft?.type !== (next === "send" ? "text" : "embed")
@@ -448,6 +619,8 @@ export function announcementPanel(
       a.section = next;
       a.page = 0;
       delete a.preview;
+      delete a.settingsView;
+      delete a.pendingChannels;
     } else {
       const section = a.section;
       requireCondition(section && allowed(sections[section]));
@@ -459,6 +632,91 @@ export function announcementPanel(
         requireCondition(section === "send" || section === "embed");
         await service.selectDestination(guild, session.owner, chosen);
         a.channelId = chosen;
+        delete a.choosingChannel;
+      } else if (action === "ann-change-channel" && interaction.isButton()) {
+        requireCondition(section === "send" || section === "embed");
+        a.choosingChannel = true;
+      } else if (
+        section === "settings" &&
+        action === "ann-channels" &&
+        interaction.isButton()
+      ) {
+        a.settingsView = "channels";
+        delete a.pendingChannels;
+      } else if (
+        section === "settings" &&
+        a.settingsView === "channels" &&
+        action === "ann-settings-channel" &&
+        interaction.isChannelSelectMenu()
+      ) {
+        a.pendingChannels = [...interaction.values];
+      } else if (
+        section === "settings" &&
+        a.settingsView === "channels" &&
+        action === "ann-clear-channels" &&
+        interaction.isButton()
+      ) {
+        a.pendingChannels = [];
+      } else if (
+        section === "settings" &&
+        a.settingsView === "channels" &&
+        action === "ann-save-channels" &&
+        interaction.isButton()
+      ) {
+        requireCondition(a.pendingChannels, "invalid");
+        await service.setChannels(guild, session.owner, a.pendingChannels);
+        delete a.pendingChannels;
+        delete a.settingsView;
+      } else if (
+        section === "settings" &&
+        action === "ann-roles" &&
+        interaction.isButton()
+      ) {
+        requireCondition(allowed("configure"));
+        a.settingsView = "roles";
+      } else if (
+        section === "settings" &&
+        a.settingsView === "roles" &&
+        action === "ann-role" &&
+        interaction.isRoleSelectMenu() &&
+        chosen
+      ) {
+        requireCondition(
+          allowed("configure") &&
+            chosen !== guild.id &&
+            !interaction.roles.get(chosen)?.managed,
+          "invalid",
+        );
+        a.staffRole = chosen;
+        delete a.staffCapability;
+      } else if (
+        section === "settings" &&
+        a.settingsView === "roles" &&
+        action === "ann-capability" &&
+        interaction.isStringSelectMenu()
+      ) {
+        requireCondition(allowed("configure") && a.staffRole);
+        const capability = announcementCapabilities.find(
+          (cap) => cap === chosen,
+        );
+        requireCondition(capability, "invalid");
+        a.staffCapability = capability;
+      } else if (
+        section === "settings" &&
+        a.settingsView === "roles" &&
+        (action === "ann-allow" || action === "ann-deny") &&
+        interaction.isButton()
+      ) {
+        requireCondition(
+          allowed("configure") && a.staffRole && a.staffCapability,
+        );
+        await service.setStaffPermission(
+          guild,
+          session.owner,
+          a.staffRole,
+          a.staffCapability,
+          action === "ann-allow",
+        );
       } else if (action === "ann-template" && chosen) {
         requireCondition(section === "templates");
         if (chosen === "newTemplate") {
@@ -514,10 +772,13 @@ export function announcementPanel(
           if (target === "delete") a.preview = randomUUID();
         }
       } else if (
-        action === "ann-form" &&
-        interaction.isStringSelectMenu() &&
-        chosen
+        interaction.isButton() &&
+        (opensAnnouncementForm(action) ||
+          action === "ann-preview" ||
+          action === "ann-discard" ||
+          action.startsWith("ann-template-"))
       ) {
+        const chosen = action.replace(/^ann-(?:open-|template-)?/, "");
         if (
           section === "templates" &&
           ["prev", "next", "remove"].includes(chosen)
@@ -557,6 +818,8 @@ export function announcementPanel(
           delete a.preview;
           delete a.existing;
           delete a.section;
+          delete a.channelId;
+          delete a.choosingChannel;
           delete a.publishAttempt;
           return "update";
         }
@@ -628,14 +891,6 @@ export function announcementPanel(
           input("actor", "actorId", 20, a.filters.actor);
           input("status", "filterStatus", 12, a.filters.status);
         }
-        if (form === "allowlist")
-          input(
-            "value",
-            "allowlist",
-            600,
-            (await service.channels(guild.id)).join(" "),
-            true,
-          );
         if (form === "log") input("value", "log", 20);
         if (form === "save" || form === "duplicate")
           input("value", "templateName", 80, a.templateName);
@@ -685,13 +940,6 @@ export function announcementPanel(
             ...(status ? { status } : {}),
           };
           a.page = 0;
-        } else if (form === "allowlist") {
-          const ids = value("value");
-          await service.setChannels(
-            guild,
-            session.owner,
-            ids ? ids.split(/[\s,]+/) : [],
-          );
         } else if (form === "log")
           await service.setLog(guild, session.owner, value("value"));
         else if (form === "save" || form === "duplicate") {
@@ -708,7 +956,8 @@ export function announcementPanel(
         } else {
           requireCondition(draft, "invalid");
           const next = structuredClone(draft);
-          if (form === "content") next.content = value("content");
+          if (form === "content")
+            next.content = interaction.fields.getTextInputValue("content");
           if (form === "body") {
             next.title = value("title") || undefined;
             next.description = value("description") || undefined;
@@ -777,8 +1026,12 @@ export function announcementPanel(
           );
           a.draft = next;
         }
-      } else if (action === "ann-cancel") delete a.preview;
-      else if (action === "ann-confirm" || action === "ann-mass") {
+      } else if (action === "ann-cancel" && interaction.isButton())
+        delete a.preview;
+      else if (
+        (action === "ann-confirm" || action === "ann-mass") &&
+        interaction.isButton()
+      ) {
         requireCondition(
           a.preview && draft && a.channelId,
           "confirmationInvalid",
@@ -801,6 +1054,8 @@ export function announcementPanel(
         delete a.draft;
         delete a.existing;
         delete a.section;
+        delete a.channelId;
+        delete a.choosingChannel;
         delete a.publishAttempt;
         return "success";
       } else requireCondition(false, "invalid");
@@ -815,7 +1070,7 @@ function validForm(
   section: Section,
   draft: AnnouncementDraft | undefined,
 ) {
-  if (section === "settings") return ["allowlist", "log"].includes(form);
+  if (section === "settings") return form === "log";
   if (section === "history") return form === "filter";
   if (form === "find") return section === "edit" || section === "delete";
   if (section === "delete" || !draft) return false;

@@ -10,12 +10,15 @@ import {
   Collection,
   DiscordAPIError,
   EmbedBuilder,
+  MessageFlags,
   PermissionsBitField,
   type Guild,
+  type Interaction,
 } from "discord.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   announcementPayload,
+  presets,
   publicationId,
   validateDraft,
   type AnnouncementDraft,
@@ -38,6 +41,12 @@ import { auditEvents, staffPolicies } from "../src/db/management.js";
 import { createSessions, panelViews } from "../src/panel/session.js";
 import { panelLayout } from "../src/panel/presentation.js";
 import { announcementPanel } from "../src/announcements/panel.js";
+import { createInteractionRouter } from "../src/discord/router.js";
+import { createLogger } from "../src/logger.js";
+import { createLogging } from "../src/logging/service.js";
+import { createManagement } from "../src/management/service.js";
+import { createManagerPanel } from "../src/panel/service.js";
+import { createEntrance } from "../src/verification/entrance.js";
 
 const guildId = "100000000000000001";
 const ownerId = "100000000000000002";
@@ -163,6 +172,8 @@ describe("announcements with the migrated database", () => {
     };
     const guild = {
       id: guildId,
+      name: "Studio test guild",
+      memberCount: 3,
       ownerId,
       client: { user: { id: botId } },
       channels: {
@@ -172,6 +183,10 @@ describe("announcements with the migrated database", () => {
               ? channel
               : null
             : new Collection([[channelId, channel]]),
+      },
+      roles: {
+        cache: new Collection(),
+        fetch: async (id: string) => ({ id, guild, managed: false }),
       },
     } as unknown as Guild;
     Object.assign(guild, {
@@ -455,9 +470,8 @@ describe("announcements with the migrated database", () => {
         false,
       );
     const select = {
-      isAnySelectMenu: () => true,
-      isStringSelectMenu: () => true,
-      values: ["preview"],
+      isAnySelectMenu: () => false,
+      isButton: () => true,
     } as never;
     await panel.handle(
       select,
@@ -465,7 +479,7 @@ describe("announcements with the migrated database", () => {
       session,
       "en",
       () => true,
-      "ann-form",
+      "ann-preview",
       String(session.revision),
     );
     const preview = await panel.render(
@@ -481,7 +495,7 @@ describe("announcements with the migrated database", () => {
     expect(preview.embeds[0]?.toJSON().title).toBe("Finals");
     expect(preview.allowedMentions.parse).toEqual([]);
     await panel.handle(
-      { isAnySelectMenu: () => false } as never,
+      { isAnySelectMenu: () => false, isButton: () => true } as never,
       guild,
       session,
       "en",
@@ -522,6 +536,8 @@ describe("announcements with the migrated database", () => {
           {
             isAnySelectMenu: () => false,
             isStringSelectMenu: () => false,
+            isChannelSelectMenu: () => false,
+            isRoleSelectMenu: () => false,
             isModalSubmit: () => false,
             isButton: () => false,
             ...input,
@@ -548,7 +564,15 @@ describe("announcements with the migrated database", () => {
       const sections = async () =>
         (await render()).components.flatMap((row) => row.toJSON().components);
 
-      await select("ann-menu", "send");
+      const click = (action: string, input = {}) =>
+        handle(action, { isButton: () => true, ...input });
+      expect(await sections()).toContainEqual(
+        expect.objectContaining({
+          custom_id: expect.stringContaining(":ann-go-embed:"),
+          label: announcementCopy(language, "embed"),
+        }),
+      );
+      await click("ann-go-send");
       expect((await render()).embeds[0]?.toJSON().description).toBe(
         announcementCopy(language, "noChannels"),
       );
@@ -557,20 +581,55 @@ describe("announcements with the migrated database", () => {
           custom_id: expect.stringContaining(":ann-settings:"),
         }),
       );
-      await expect(select("ann-form", "preview")).rejects.toThrow(
-        "chooseDestination",
+      await expect(click("ann-preview")).rejects.toThrow("chooseDestination");
+      await click("ann-settings");
+      await click("ann-channels");
+      await select("ann-settings-channel", channelId, {
+        isChannelSelectMenu: () => true,
+      });
+      await click("ann-save-channels");
+      await click("ann-roles");
+      await select("ann-role", staffRoleId, {
+        isRoleSelectMenu: () => true,
+        roles: new Collection(),
+      });
+      await select("ann-capability", "announcement.embed");
+      await click("ann-allow");
+      expect(
+        await service.staffPermissions(guild, ownerId, staffRoleId),
+      ).toContainEqual(
+        expect.objectContaining({
+          capability: "announcement.embed",
+          allowed: true,
+        }),
       );
-      await handle("ann-settings", { isButton: () => true });
+      await click("ann-deny");
+      expect(
+        await service.staffPermissions(guild, ownerId, staffRoleId),
+      ).toContainEqual(
+        expect.objectContaining({
+          capability: "announcement.embed",
+          allowed: false,
+        }),
+      );
+      await expect(
+        service.setStaffPermission(
+          guild,
+          outsider,
+          staffRoleId,
+          "announcement.embed",
+          true,
+        ),
+      ).rejects.toThrow("denied");
+      expect((await render()).components.length).toBeLessThanOrEqual(5);
       const showModal = vi.fn(
         async (modal: { toJSON: () => { components: unknown[] } }) => {
           expect(modal.toJSON().components.length).toBeGreaterThan(0);
           expect(modal.toJSON().components.length).toBeLessThanOrEqual(5);
         },
       );
-      await select("ann-form", "allowlist", { showModal });
-      await submit("allowlist", { value: channelId });
       for (const [index, section] of ["send", "embed"].entries()) {
-        await select("ann-menu", section);
+        await click("ann-go-" + section);
         expect(await sections()).toContainEqual(
           expect.objectContaining({
             custom_id: expect.stringContaining(":ann-channel:"),
@@ -582,14 +641,19 @@ describe("announcements with the migrated database", () => {
         );
         await select("ann-channel", channelId);
         const form = section === "send" ? "content" : "body";
-        await select("ann-form", form, { showModal });
+        await click("ann-open-" + form, { showModal });
         await submit(form, {
           content: plain.content,
           title: "Finals",
           color: "gold",
         });
-        await select("ann-form", "preview");
+        await click("ann-preview");
         expect((await render()).components.length).toBeLessThanOrEqual(5);
+        if (section === "embed")
+          expect((await render()).embeds[0]?.toJSON()).toMatchObject({
+            title: "Finals",
+            color: Number.parseInt(presets.gold!, 16),
+          });
         send.mockResolvedValueOnce({
           id: (
             BigInt(messageId) +
@@ -601,7 +665,7 @@ describe("announcements with the migrated database", () => {
           handle("ann-confirm", { isButton: () => true }),
         ).resolves.toBe("success");
       }
-      expect(showModal).toHaveBeenCalledTimes(3);
+      expect(showModal).toHaveBeenCalledTimes(2);
       expect(send).toHaveBeenCalledTimes(2);
     },
   );
@@ -618,5 +682,121 @@ describe("announcements with the migrated database", () => {
       ),
     ).toBe("storagePermissions");
     expect(announcementStorageIssue(new Error("other"))).toBeUndefined();
+  });
+
+  it("routes the owner's real panel IDs through the Studio and acknowledges a modal before database reads", async () => {
+    const { guild } = fixture();
+    await service.setChannels(guild, ownerId, [channelId]);
+    const logger = createLogger("silent");
+    const logging = createLogging(store, logger);
+    const setLanguage = vi.fn();
+    const status = () => ({ gateway: true, database: true });
+    const getLanguage = vi.fn(async () => "az");
+    const panel = createManagerPanel(
+      store,
+      createManagement(store, logger),
+      logging,
+      createEntrance(store, logging, logger, false, guildId),
+      status,
+      setLanguage,
+      logger,
+    );
+    const router = createInteractionRouter({
+      panel,
+      guildId,
+      status,
+      getLanguage,
+      setLanguage,
+      logger,
+    });
+    const reply = vi.fn();
+    const followUp = vi.fn();
+    const showModal = vi.fn();
+    const edits: Array<{
+      components: Array<{
+        toJSON(): { components: Array<{ custom_id?: string }> };
+      }>;
+    }> = [];
+    const dispatch = async (
+      kind: "command" | "button" | "select" | "modal",
+      id = "",
+      value = "",
+      userId = ownerId,
+    ) => {
+      const interaction = {
+        guild,
+        guildId,
+        id: randomUUID(),
+        user: { id: userId },
+        locale: "en-US",
+        memberPermissions: new PermissionsBitField(),
+        commandName: "manager",
+        customId: id,
+        values: [value],
+        fields: { getTextInputValue: () => "Test message" },
+        deferred: false,
+        replied: false,
+        isChatInputCommand: () => kind === "command",
+        isButton: () => kind === "button",
+        isMessageComponent: () => kind === "button" || kind === "select",
+        isAnySelectMenu: () => kind === "select",
+        isStringSelectMenu: () => kind === "select",
+        isUserSelectMenu: () => false,
+        isRoleSelectMenu: () => false,
+        isChannelSelectMenu: () => false,
+        isModalSubmit: () => kind === "modal",
+        isFromMessage: () => true,
+        async deferUpdate() {
+          this.deferred = true;
+        },
+        async deferReply() {
+          this.deferred = true;
+        },
+        async editReply(payload: (typeof edits)[number]) {
+          edits.push(payload);
+        },
+        reply,
+        followUp,
+        showModal,
+      };
+      await router(interaction as unknown as Interaction);
+      return interaction;
+    };
+    const idFor = (action: string) => {
+      const id = edits
+        .at(-1)
+        ?.components.flatMap((row) => row.toJSON().components)
+        .find((item) => item.custom_id?.split(":")[2] === action)?.custom_id;
+      expect(id).toBeDefined();
+      return id!;
+    };
+    await dispatch("command");
+    await dispatch("select", idFor("navigate"), "announcements");
+    const create = idFor("ann-go-send");
+    await dispatch("button", create);
+    await dispatch("select", idFor("ann-channel"), channelId);
+    await dispatch("button", create);
+    expect(followUp).toHaveBeenCalledWith(
+      expect.objectContaining({ flags: MessageFlags.Ephemeral }),
+    );
+    const write = idFor("ann-open-content");
+    const policies = vi.spyOn(store, "policies");
+    try {
+      getLanguage.mockClear();
+      await dispatch("button", write, "", outsider);
+      expect(showModal).not.toHaveBeenCalled();
+      const button = await dispatch("button", write);
+      expect(button.deferred).toBe(false);
+      expect(getLanguage).not.toHaveBeenCalled();
+      expect(policies).not.toHaveBeenCalled();
+      const modal = showModal.mock.calls[0]?.[0].toJSON();
+      expect(modal.title).toBe(announcementCopy("az", "content"));
+      await dispatch("modal", modal.custom_id);
+      expect(policies).toHaveBeenCalled();
+      await dispatch("button", idFor("ann-preview"));
+      expect(idFor("ann-confirm")).toBeTruthy();
+    } finally {
+      policies.mockRestore();
+    }
   });
 });

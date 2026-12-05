@@ -39,6 +39,7 @@ export interface Route<T> {
   readonly access: Access;
   readonly updateMessage?: boolean;
   readonly direct?: boolean;
+  readonly useSessionLanguage?: boolean;
   readonly run: (interaction: T, context: RouteContext) => Promise<void>;
 }
 

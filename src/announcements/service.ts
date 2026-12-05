@@ -11,16 +11,20 @@ import {
   announcementTemplates as templates,
 } from "../db/announcements.js";
 import { entranceMessages } from "../db/suite.js";
-import { logDestinations } from "../db/management.js";
+import { logDestinations, staffPolicies } from "../db/management.js";
 import {
   authorizeStaff,
   destinationChannel,
   destinationChannelTypes,
   requireCondition,
   selectedMember,
+  selectedRole,
   selectedTextChannel,
 } from "../management/discord.js";
-import type { Capability } from "../management/policy.js";
+import {
+  announcementCapabilities,
+  type Capability,
+} from "../management/policy.js";
 import type { ManagementStore } from "../management/store.js";
 import type { AuditWriter } from "../management/audit.js";
 import {
@@ -137,6 +141,46 @@ export function createAnnouncements(
 
   return {
     channels,
+    async staffPermissions(guild: Guild, actorId: string, roleId: string) {
+      await authorize(guild, actorId, "configure");
+      await authorize(guild, actorId, "announcement.settings");
+      return (await store.policies(guild.id)).staff.filter(
+        (policy) => policy.roleId === roleId,
+      );
+    },
+    async setStaffPermission(
+      guild: Guild,
+      actorId: string,
+      roleId: string,
+      capability: (typeof announcementCapabilities)[number],
+      allowed: boolean,
+    ) {
+      await authorize(guild, actorId, "configure");
+      await authorize(guild, actorId, "announcement.settings");
+      requireCondition(
+        announcementCapabilities.includes(capability),
+        "invalid",
+      );
+      const role = await selectedRole(guild, roleId);
+      requireCondition(role.id !== guild.id && !role.managed, "invalid");
+      await store.initialize(guild.id);
+      await db
+        .insert(staffPolicies)
+        .values({ guildId: guild.id, roleId, capability, allowed })
+        .onConflictDoUpdate({
+          target: [
+            staffPolicies.guildId,
+            staffPolicies.roleId,
+            staffPolicies.capability,
+          ],
+          set: { allowed },
+        });
+      await report(guild, actorId, "permissions", "successful", undefined, {
+        roleId,
+        capability,
+        allowed: String(allowed),
+      });
+    },
     async destinations(guild: Guild, actorId: string) {
       const configured = await channels(guild.id);
       if (!configured.length) return { configured, available: [] };

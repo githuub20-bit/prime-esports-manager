@@ -2,13 +2,42 @@ import type { Language } from "../localization.js";
 import { languageIndex } from "../localization/suite.js";
 
 const copy = {
-  title: [
-    "Announcement & Message Manager",
-    "Управление объявлениями и сообщениями",
-    "Elan və mesaj idarəetməsi",
+  title: ["Announcement Studio", "Студия объявлений", "Elan studiyası"],
+  send: ["Create Message", "Создать сообщение", "Mesaj yarat"],
+  embed: ["Create Embed", "Создать эмбед", "Embed yarat"],
+  studio: ["Studio", "Студия", "Studiya"],
+  busy: [
+    "The Studio is finishing your previous action. Try again in a moment.",
+    "Студия завершает предыдущее действие. Повторите попытку через несколько секунд.",
+    "Studiya əvvəlki əməliyyatı tamamlayır. Bir az sonra yenidən cəhd edin.",
   ],
-  send: ["Send Message", "Отправить сообщение", "Mesaj göndər"],
-  embed: ["Create Embed", "Создать карточку", "Kart yarat"],
+  roles: ["Staff permissions", "Права сотрудников", "Heyət icazələri"],
+  pickRole: [
+    "Choose a staff role",
+    "Выберите роль сотрудника",
+    "Heyət rolunu seçin",
+  ],
+  pickCapability: ["Choose a capability", "Выберите право", "İcazəni seçin"],
+  allow: ["Allow", "Разрешить", "İcazə ver"],
+  deny: ["Deny", "Запретить", "Qadağan et"],
+  inherited: ["Default", "По умолчанию", "Standart"],
+  channels: ["Publication channels", "Каналы публикации", "Paylaşım kanalları"],
+  clearChannels: ["Clear allowlist", "Очистить список", "Siyahını təmizlə"],
+  saveChannels: ["Save channels", "Сохранить каналы", "Kanalları saxla"],
+  selectChannels: [
+    "Select the allowed channels, then save the list.",
+    "Выберите разрешённые каналы и сохраните список.",
+    "İcazəli kanalları seçin və siyahını saxlayın.",
+  ],
+  pickChannel: [
+    "Choose a publication channel to begin your draft.",
+    "Выберите канал публикации, чтобы начать черновик.",
+    "Qaralamaya başlamaq üçün paylaşım kanalı seçin.",
+  ],
+  changeChannel: ["Change channel", "Сменить канал", "Kanalı dəyiş"],
+  publish: ["Publish", "Опубликовать", "Dərc et"],
+  next: ["Next", "Далее", "Növbəti"],
+  previous: ["Previous", "Назад", "Əvvəlki"],
   edit: [
     "Edit Published Message",
     "Изменить опубликованное сообщение",
@@ -48,6 +77,8 @@ const copy = {
     "Qaralamaya baxmazdan əvvəl paylaşım kanalı seçin.",
   ],
   content: ["Message text", "Текст сообщения", "Mesaj mətni"],
+  write: ["Write message", "Написать сообщение", "Mesaj yaz"],
+  imageOnly: ["Add image", "Добавить изображение", "Şəkil əlavə et"],
   body: [
     "Title, description and color",
     "Заголовок, описание и цвет",
@@ -165,11 +196,12 @@ const copy = {
     "Əməliyyat seçin. Qaralama və önbaxış yalnız sizə görünür.",
   ],
   draft: [
-    "Edit draft fields, select a channel, then preview.",
-    "Заполните поля, выберите канал и откройте предпросмотр.",
-    "Sahələri doldurun, kanal seçin və önbaxışa keçin.",
+    "Compose your draft, then preview it before publishing.",
+    "Подготовьте черновик и откройте предпросмотр перед публикацией.",
+    "Qaralamanı hazırlayın və dərc etməzdən əvvəl önbaxışı açın.",
   ],
   preview: ["Preview", "Предпросмотр", "Önbaxış"],
+  editDraft: ["Edit draft", "Изменить черновик", "Qaralamanı dəyiş"],
   confirm: ["Confirm", "Подтвердить", "Təsdiqlə"],
   mass: [
     "Confirm with mass mentions",

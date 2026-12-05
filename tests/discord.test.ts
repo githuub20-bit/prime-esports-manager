@@ -9,6 +9,7 @@ import { panelRefreshId, panelViewId } from "../src/discord/panel.js";
 import { createInteractionRouter } from "../src/discord/router.js";
 import { commands } from "../src/discord/routes.js";
 import { createLogger } from "../src/logger.js";
+import type { ManagerPanel } from "../src/panel/service.js";
 
 const guildId = "100000000000000002";
 
@@ -53,6 +54,35 @@ function setup({
 }
 
 describe("Discord registration and routing", () => {
+  it.each([
+    ["ann-go-send", false],
+    ["ann-go-embed", false],
+    ["ann-open-content", true],
+    ["ann-open-body", true],
+  ] as const)(
+    "routes %s with the correct initial acknowledgement",
+    async (action, modal) => {
+      const interact = vi.fn(async () => undefined);
+      const getLanguage = vi.fn(async () => "az");
+      const route = createInteractionRouter({
+        guildId,
+        getLanguage,
+        setLanguage: vi.fn(),
+        panel: { open: vi.fn(), interact } as ManagerPanel,
+        logger: createLogger("silent"),
+        status: () => ({ gateway: true, database: true }),
+      });
+      const { interaction } = setup({
+        button: true,
+        id: "prime-panel:session:" + action + ":1",
+      });
+      await route(interaction as unknown as Interaction);
+      expect(interact).toHaveBeenCalledOnce();
+      expect(interaction.deferUpdate).toHaveBeenCalledTimes(modal ? 0 : 1);
+      expect(getLanguage).toHaveBeenCalledTimes(modal ? 0 : 1);
+      expect(interaction.reply).not.toHaveBeenCalled();
+    },
+  );
   it("serializes all four command definitions with Russian descriptions", () => {
     const definitions = commands.map((command) => command.definition.toJSON());
     expect(definitions.map((definition) => definition.name)).toEqual([

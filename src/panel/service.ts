@@ -164,6 +164,10 @@ export function createManagerPanel(
   const sessions = createSessions();
   const audit = createAudit(store, logger);
   const announcements = announcementPanel(createAnnouncements(store, audit));
+  const studioAccess = new WeakMap<
+    PanelSession,
+    { language: Language; capabilities: ReadonlySet<Capability> }
+  >();
 
   async function principal(
     interaction: PanelInput | ChatInputCommandInteraction,
@@ -812,9 +816,19 @@ export function createManagerPanel(
       selectedChannel,
       details,
     );
-    return view === "announcements"
-      ? announcements.render(guild, session, language, allowed, layout)
-      : layout;
+    if (view !== "announcements") return layout;
+    const studio = await announcements.render(
+      guild,
+      session,
+      language,
+      allowed,
+      layout,
+    );
+    studioAccess.set(session, {
+      language,
+      capabilities: new Set(capabilities.filter(allowed)),
+    });
+    return studio;
   }
 
   function modal(
@@ -1117,6 +1131,13 @@ export function createManagerPanel(
       const session =
         sessionId &&
         sessions.get(sessionId, interaction.guildId, interaction.user.id);
+      if (session && session.view === "announcements") {
+        language = studioAccess.get(session)?.language ?? language;
+        if (session.busy) {
+          await notice(interaction, announcementCopy(language, "busy"));
+          return;
+        }
+      }
       if (
         !session ||
         !action ||
@@ -1131,12 +1152,28 @@ export function createManagerPanel(
       }
       session.busy = true;
       try {
+        if (interaction.isButton() && opensAnnouncementForm(action)) {
+          const access = studioAccess.get(session);
+          requireCondition(
+            interaction.guild && session.view === "announcements" && access,
+          );
+          language = access.language;
+          // Opening the owner's private form only reads the in-memory draft.
+          // Modal submissions are independently authorized using current policies.
+          await announcements.handle(
+            interaction,
+            interaction.guild,
+            session,
+            language,
+            (capability) => access.capabilities.has(capability),
+            action,
+            token,
+          );
+          return;
+        }
         const direct =
           (interaction.isButton() && action.startsWith("form-")) ||
-          (interaction.isStringSelectMenu() &&
-            (action === "choose-form" ||
-              (action === "ann-form" &&
-                opensAnnouncementForm(interaction.values[0]))));
+          (interaction.isStringSelectMenu() && action === "choose-form");
         const { guild, actor, allowed } = await principal(interaction, direct);
         requireCondition(viewAllowed(session.view, allowed));
         if (action.startsWith("ann-")) {
@@ -1144,7 +1181,9 @@ export function createManagerPanel(
             session.view === "announcements" &&
               (interaction.isButton() ||
                 interaction.isModalSubmit() ||
-                interaction.isStringSelectMenu()),
+                interaction.isStringSelectMenu() ||
+                interaction.isRoleSelectMenu() ||
+                interaction.isChannelSelectMenu()),
           );
           const outcome = await announcements.handle(
             interaction,
