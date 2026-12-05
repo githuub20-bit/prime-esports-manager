@@ -1,13 +1,25 @@
+import { readStudioImage } from "./media.js";
 import { randomUUID } from "node:crypto";
+import {
+  channelMention,
+  moveItem,
+  panelEntries,
+  panelLink,
+  panelStarter,
+  parsePanelEntry,
+} from "./studio.js";
 import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
   ChannelSelectMenuBuilder,
+  ChannelType,
   LabelBuilder,
+  FileUploadBuilder,
   ModalBuilder,
   StringSelectMenuBuilder,
   RoleSelectMenuBuilder,
+  UserSelectMenuBuilder,
   TextInputBuilder,
   TextInputStyle,
   type ButtonInteraction,
@@ -38,7 +50,6 @@ import {
 import {
   destinationChannelTypes,
   requireCondition,
-  snowflakePattern,
 } from "../management/discord.js";
 import {
   announcementCapabilities,
@@ -57,9 +68,20 @@ type Input =
   | ChannelSelectMenuInteraction
   | RoleSelectMenuInteraction;
 type Section =
-  "send" | "embed" | "edit" | "delete" | "history" | "templates" | "settings";
+  | "send"
+  | "embed"
+  | "panels"
+  | "edit"
+  | "delete"
+  | "history"
+  | "templates"
+  | "settings";
 type Form =
   | "content"
+  | "upload"
+  | "hex"
+  | "entry-add"
+  | "entry-edit"
   | "body"
   | "media"
   | "footer"
@@ -78,13 +100,14 @@ export class AnnouncementPanelError extends Error {
 }
 
 export function opensAnnouncementForm(action: string) {
-  return /^ann-open-(content|body|media|footer|field|link|find|filter|log|save|duplicate)$/.test(
+  return /^ann-open-(content|body|media|upload|footer|field|link|hex|entry-add|entry-edit|find|filter|log|save|duplicate|field-edit|link-edit)$/.test(
     action,
   );
 }
 const sections: Record<Section, Capability> = {
   send: "announcement.publish",
   embed: "announcement.embed",
+  panels: "announcement.embed",
   edit: "announcement.edit",
   delete: "announcement.delete",
   history: "announcement.history",
@@ -111,7 +134,9 @@ const statusLabels: Record<string, CopyKey> = {
   failed: "statusFailed",
   uncertain: "statusUncertain",
 };
-const messageLink = (row: Publication) =>
+const messageLink = (
+  row: Pick<Publication, "guildId" | "channelId" | "messageId">,
+) =>
   "https://discord.com/channels/" +
   [row.guildId, row.channelId, row.messageId].join("/");
 export interface AnnouncementSession {
@@ -128,12 +153,49 @@ export interface AnnouncementSession {
   staffRole?: string;
   staffCapability?: (typeof announcementCapabilities)[number];
   choosingChannel?: boolean;
+  editor?: "field" | "link" | "colors" | "footer" | "entries";
+  selected?: number;
+  entry?: number;
+  detail?: Publication;
+  mass?: boolean;
   page: number;
-  filters: { channel?: string; actor?: string; status?: string };
+  filters: {
+    channel?: string;
+    actor?: string;
+    status?: string;
+    type?: AnnouncementDraft["type"];
+  };
 }
 function stateFor(session: PanelSession) {
   return (session.announcement ??= { page: 0, filters: {} });
 }
+
+const isComposer = (section: Section) =>
+  ["send", "embed", "panels"].includes(section);
+const directoryTypes = [
+  ...destinationChannelTypes,
+  ChannelType.GuildForum,
+  ChannelType.GuildVoice,
+  ChannelType.GuildStageVoice,
+  ChannelType.GuildMedia,
+];
+const formLabel = (form: Form): CopyKey =>
+  form === "entry-add"
+    ? "entryAdd"
+    : form === "entry-edit"
+      ? "entryEdit"
+      : form;
+const colors = [
+  "purple",
+  "green",
+  "blue",
+  "gold",
+  "orange",
+  "red",
+  "gray",
+  "white",
+  "black",
+] as const;
 
 export function announcementPanel(
   service: ReturnType<typeof createAnnouncements>,
@@ -153,6 +215,7 @@ export function announcementPanel(
       a.section && allowed(sections[a.section]) ? a.section : undefined;
     const components = base.components;
     components.length = 0;
+    const layout = { ...base, attachments: [] };
     const buttons = (...buttons: ButtonBuilder[]) =>
       components.push(
         new ActionRowBuilder<ButtonBuilder>().addComponents(buttons),
@@ -177,6 +240,29 @@ export function announcementPanel(
     const options = (keys: CopyKey[]) =>
       keys.map((key) => ({ label: l(key), value: key }));
     const embed = base.embeds[0]!;
+    const withPreview = () => {
+      if (!draft) return layout;
+      if (!validateDraft(draft)) {
+        return { ...base, content: draft.content || null, attachments: [] };
+      }
+      const payload = announcementPayload(draft);
+      components.push(...payload.components);
+      const draftLength = payload.embeds.reduce(
+        (sum, item) => sum + item.length,
+        0,
+      );
+      return {
+        ...base,
+        content: payload.content || null,
+        embeds:
+          draftLength + embed.length <= 6000
+            ? [...payload.embeds, embed]
+            : payload.embeds,
+        allowedMentions: payload.allowedMentions,
+        files: payload.files ?? [],
+        attachments: [],
+      };
+    };
     const draft = a.draft;
     buttons(
       button("home", "studio"),
@@ -201,10 +287,17 @@ export function announcementPanel(
               : ButtonStyle.Secondary,
           ),
         );
-      if (actions.length) buttons(...actions.slice(0, 2));
-      if (actions.length > 2) buttons(...actions.slice(2));
+      const icons = ["📝", "🎨", "📌", "✏️", "🗑️", "📋", "📚", "⚙️"];
+      const visible = Object.keys(sections).filter((key) =>
+        allowed(sections[key as Section]),
+      );
+      actions.forEach((item, i) =>
+        item.setEmoji(icons[Object.keys(sections).indexOf(visible[i]!)]!),
+      );
+      if (actions.length) buttons(...actions.slice(0, 4));
+      if (actions.length > 4) buttons(...actions.slice(4));
       embed.setDescription(l("intro"));
-      return base;
+      return layout;
     }
     embed.setTitle(l("title") + " · " + l(allowedSection));
     if (
@@ -213,59 +306,242 @@ export function announcementPanel(
       (allowedSection === "delete" || (draft && validateDraft(draft)))
     ) {
       if (allowedSection === "delete") embed.setDescription(l("confirmDelete"));
-      const payload =
-        draft && allowedSection !== "delete"
-          ? announcementPayload(draft)
-          : undefined;
+      const deleting = allowedSection === "delete";
+      if (!deleting) {
+        embed.setTitle(l("publishing"));
+        embed.setDescription(
+          [
+            l(draft?.type === "text" ? "messageType" : "embedType"),
+            "<#" + a.channelId + ">",
+            "<@" + session.owner + ">",
+            l(a.mass ? "mentionsOn" : "mentionsOff"),
+          ].join(" · "),
+        );
+      }
       const controls = [
         button(
           "confirm",
-          allowedSection === "send" || allowedSection === "embed"
-            ? "publish"
-            : "confirm",
-          allowedSection === "delete"
-            ? ButtonStyle.Danger
-            : ButtonStyle.Success,
+          isComposer(allowedSection) ? "publish" : "confirm",
+          deleting ? ButtonStyle.Danger : ButtonStyle.Success,
         ),
-        button("cancel", allowedSection === "delete" ? "cancel" : "editDraft"),
+        button(
+          deleting ? "cancel" : "continue",
+          deleting ? "cancel" : "continueEditing",
+        ),
       ];
+      if (isComposer(allowedSection))
+        controls.push(button("change-channel", "changeChannel"));
+      if (!deleting) controls.push(button("discard", "cancel"));
       if (
-        payload &&
+        !deleting &&
+        !a.mass &&
         allowed("announcement.mentions") &&
         /@everyone|@here|<@&\d+>/.test(draft!.content)
       )
         controls.push(button("mass", "mass", ButtonStyle.Danger));
-      if (a.existing?.messageId)
+      if (!deleting && draft) {
+        const payload = announcementPayload(draft);
+        const used = payload.embeds.reduce((sum, item) => sum + item.length, 0);
+        if (used + embed.length > 6000) {
+          const channelName =
+            guild.channels.cache?.get(a.channelId!)?.name ?? a.channelId!;
+          const staff =
+            guild.members.cache?.get(session.owner)?.displayName ??
+            session.owner;
+          select(
+            "summary",
+            [
+              {
+                label: l(draft.type === "text" ? "messageType" : "embedType"),
+                value: "type",
+              },
+            ],
+            (
+              "#" +
+              channelName +
+              " · " +
+              staff +
+              " · " +
+              l(a.mass ? "mentionsOn" : "mentionsOff")
+            ).slice(0, 150),
+          );
+          const row = components.at(-1)!;
+          const menu = row.components[0];
+          if (menu instanceof StringSelectMenuBuilder) menu.setDisabled(true);
+        }
+      }
+      if (deleting && a.existing?.messageId)
         controls.push(
           new ButtonBuilder()
             .setStyle(ButtonStyle.Link)
             .setLabel(l("open"))
             .setURL(messageLink(a.existing)),
         );
-      if (a.channelId)
-        controls.push(
-          new ButtonBuilder()
-            .setStyle(ButtonStyle.Link)
-            .setLabel(l("channel"))
-            .setURL(
-              "https://discord.com/channels/" + guild.id + "/" + a.channelId,
-            ),
-        );
       buttons(...controls);
-      if (payload?.components.length) components.push(...payload.components);
-      if (payload?.embeds.length)
-        return {
-          ...base,
-          content: payload.content || null,
-          embeds: payload.embeds,
-          allowedMentions: payload.allowedMentions,
-        };
-      return { ...base, content: payload?.content || null };
+      return deleting ? layout : withPreview();
     }
     embed.setDescription(l("draft"));
     const forms: Form[] = [];
     const composerControls: ButtonBuilder[] = [];
     const shortcuts: Option[] = [];
+    if (allowedSection === "panels" && !a.draft?.panelKind) {
+      buttons(
+        button("panel-links", "linksPanel", ButtonStyle.Primary),
+        button("panel-directory", "directoryPanel", ButtonStyle.Primary),
+      );
+      buttons(
+        button("go-edit", "edit").setDisabled(!allowed("announcement.edit")),
+      );
+      return layout;
+    }
+    if (
+      draft?.type === "embed" &&
+      a.editor &&
+      (isComposer(allowedSection) ||
+        allowedSection === "edit" ||
+        allowedSection === "templates")
+    ) {
+      if (a.editor === "colors") {
+        select(
+          "color",
+          [
+            ...colors.map((key) => ({
+              label: l(key),
+              value: key,
+              default: draft.color === presets[key],
+            })),
+            ...options(["noColor"]),
+          ],
+          l("colors"),
+        );
+        buttons(
+          button("open-hex", "hex"),
+          button("editor-back", "continueEditing"),
+        );
+      } else if (a.editor === "entries") {
+        const field =
+          a.selected === undefined ? undefined : draft.fields?.[a.selected];
+        const items = field ? panelEntries(field.value) : [];
+        const index = a.entry;
+        select(
+          "entry",
+          items.slice(0, 25).map((label, i) => ({
+            label: label.replace(/^• /, "").slice(0, 100),
+            value: String(i),
+            default: index === i,
+          })),
+          l("chooseEntry"),
+        );
+        buttons(
+          button("open-entry-add", "entryAdd").setDisabled(items.length >= 25),
+          button("entries-back", "field"),
+        );
+        if (index !== undefined)
+          buttons(
+            button("open-entry-edit", "entryEdit"),
+            button("entry-remove", "removeItem", ButtonStyle.Danger),
+            button("entry-up", "upItem").setDisabled(index === 0),
+            button("entry-down", "downItem").setDisabled(
+              index >= items.length - 1 || index >= 24,
+            ),
+          );
+      } else if (a.editor === "footer") {
+        buttons(
+          button("open-footer", "footer"),
+          button("footer-clear", "removeFooter"),
+          button("time", draft.timestamp ? "hideTime" : "showTime"),
+          button("brand", "branding"),
+          button("editor-back", "continueEditing"),
+        );
+      } else {
+        const field = a.editor === "field";
+        const items = field
+          ? (draft.fields ?? []).map((item) => item.name)
+          : (draft.links ?? []).map((item) => item.label);
+        const index = a.selected;
+        select(
+          "item",
+          items.map((label, i) => ({
+            label: label.slice(0, 100),
+            value: String(i),
+            default: index === i,
+          })),
+          l(field ? "field" : "link"),
+        );
+        const controls = [
+          button(
+            "open-" + a.editor,
+            field ? "addField" : "addLink",
+          ).setDisabled(items.length >= (field ? 25 : 5)),
+          button("editor-back", "continueEditing"),
+        ];
+        if (index !== undefined) {
+          controls.unshift(
+            button(
+              "open-" + a.editor + "-edit",
+              field ? "editField" : "editLink",
+            ),
+            button("item-remove", "removeItem", ButtonStyle.Danger),
+          );
+          const moves = [
+            button("item-up", "upItem").setDisabled(index === 0),
+            button("item-down", "downItem").setDisabled(
+              index === items.length - 1,
+            ),
+          ];
+          if (field)
+            moves.push(
+              button(
+                "item-layout",
+                draft.fields?.[index]?.inline ? "full" : "side",
+              ),
+            );
+          if (field && draft.panelKind)
+            moves.push(button("entries", "entries"));
+          buttons(...moves);
+        }
+        buttons(...controls);
+      }
+      return withPreview();
+    }
+    if (allowedSection === "history" && a.detail) {
+      const row = a.detail;
+      embed.setTitle(l("historyDetails"));
+      embed.setDescription(
+        [
+          "<#" + row.channelId + ">",
+          "<@" + row.actorId + ">",
+          l(row.draft.type === "embed" ? "embedType" : "messageType"),
+          l(statusLabels[row.status] ?? "statusUncertain"),
+          "<t:" +
+            Math.floor((row.publishedAt ?? row.createdAt).getTime() / 1000) +
+            ":f>",
+        ].join(" · "),
+      );
+      const controls = [button("history-back", "backHistory")];
+      if (row.messageId && row.status === "published") {
+        controls.push(
+          new ButtonBuilder()
+            .setStyle(ButtonStyle.Link)
+            .setLabel(l("open"))
+            .setURL(messageLink(row)),
+        );
+        if (allowed("announcement.edit"))
+          controls.push(button("detail-edit", "edit"));
+        if (allowed("announcement.delete"))
+          controls.push(button("detail-delete", "delete", ButtonStyle.Danger));
+      }
+      if (
+        allowed(
+          row.draft.type === "embed"
+            ? "announcement.embed"
+            : "announcement.publish",
+        )
+      )
+        controls.push(button("duplicate-draft", "duplicateDraft"));
+      buttons(...controls);
+      return withPreview();
+    }
     if (allowedSection === "history") {
       const rows = await service.history(
         guild,
@@ -287,7 +563,7 @@ export function announcementPanel(
               "> · <@" +
               row.actorId +
               "> · " +
-              l(row.draft.type === "embed" ? "embed" : "send") +
+              l(row.draft.type === "embed" ? "embedType" : "messageType") +
               " · " +
               l(statusLabels[row.status] ?? "statusUncertain") +
               " · <t:" +
@@ -325,16 +601,14 @@ export function announcementPanel(
         ...(rows.length > historyPageSize
           ? [{ label: "›", value: "next" }]
           : []),
-        ...rows.slice(0, historyPageSize).flatMap((row) =>
-          row.status === "published" && row.messageId
-            ? (["edit", "delete"] as const)
-                .filter((kind) => allowed(sections[kind]))
-                .map((kind) => ({
-                  label: l(kind) + " · " + row.messageId,
-                  value: kind + ":" + row.messageId,
-                }))
-            : [],
-        ),
+        ...rows.slice(0, historyPageSize).map((row) => ({
+          label: entityName(
+            row.draft.title ||
+              row.draft.content.trim().split("\n")[0] ||
+              l(statusLabels[row.status] ?? "statusUncertain"),
+          ).slice(0, 100),
+          value: row.id,
+        })),
       ]);
     } else if (allowedSection === "settings") {
       try {
@@ -385,10 +659,9 @@ export function announcementPanel(
               a.staffRole,
             );
             const choices = new Map<string, string>(
-              Object.entries(sections).map(([key, cap]) => [
-                cap,
-                l(key as Section),
-              ]),
+              Object.entries(sections)
+                .filter(([key]) => key !== "panels")
+                .map(([key, cap]) => [cap, l(key as Section)]),
             );
             choices.set("announcement.mentions", l("mass"));
             embed.setDescription(
@@ -428,6 +701,11 @@ export function announcementPanel(
               );
           } else embed.setDescription(l("pickRole"));
         } else {
+          const logChannel = await service.logChannel(guild.id);
+          embed.addFields({
+            name: l("log"),
+            value: logChannel ? "<#" + logChannel + ">" : l("unset"),
+          });
           const settings = [
             button("channels", "channels", ButtonStyle.Primary),
             button("open-log", "log"),
@@ -441,32 +719,45 @@ export function announcementPanel(
         embed.setDescription(l(issue));
       }
     } else if (allowedSection === "templates") {
-      const rows = await service.templates(guild.id, a.page);
-      select("template", [
-        ...options(["newTemplate"]),
-        ...defaultTemplateNames.map((names, i) => ({
-          label: names[languageIndex[language]],
-          value: "default-" + i,
-        })),
-        ...rows.map((row) => ({ label: row.name, value: row.id })),
-      ]);
-      if (draft)
-        forms.push(
-          "save",
-          "duplicate",
-          "content",
-          "body",
-          "media",
-          "footer",
-          "field",
-          "link",
+      if (!draft) {
+        const rows = await service.templates(guild.id, a.page);
+        select(
+          "template-built-in",
+          [
+            ...options(["newTemplate"]),
+            ...defaultTemplateNames.map((names, i) => ({
+              label: names[languageIndex[language]],
+              value: "default-" + i,
+            })),
+          ],
+          l("builtIn"),
         );
-      if (a.templateName) embed.setDescription(entityName(a.templateName));
-      if (a.templateId)
-        shortcuts.push({ label: l("removeTemplate"), value: "remove" });
-      if (a.page > 0)
-        shortcuts.push({ label: "‹ " + t(language, "back"), value: "prev" });
-      if (rows.length === 14) shortcuts.push({ label: "›", value: "next" });
+        select(
+          "template-custom",
+          rows.map((row) => ({ label: row.name, value: row.id })),
+          l("customTemplates"),
+        );
+        if (a.page > 0) shortcuts.push({ label: l("previous"), value: "prev" });
+        if (rows.length === 14)
+          shortcuts.push({ label: l("next"), value: "next" });
+      } else {
+        forms.push("save", "duplicate", "content", "media");
+        if (draft.type === "embed") forms.push("body");
+        if (a.templateName) embed.setDescription(entityName(a.templateName));
+        if (a.templateId)
+          composerControls.push(button("template-remove", "removeTemplate"));
+        composerControls.push(button("template-list", "templates"));
+        if (
+          allowed(
+            draft.type === "embed"
+              ? "announcement.embed"
+              : "announcement.publish",
+          )
+        )
+          composerControls.push(
+            button("template-use", "useTemplate", ButtonStyle.Primary),
+          );
+      }
     } else if (
       allowedSection === "delete" ||
       (allowedSection === "edit" && !a.existing)
@@ -478,7 +769,6 @@ export function announcementPanel(
       if (canCompose) {
         if (draft.type === "embed") forms.push("body");
         forms.push("content", "media");
-        if (draft.type === "embed") forms.push("footer", "field", "link");
       }
       if (a.channelId)
         embed.setDescription("<#" + a.channelId + ">\n" + l("draft"));
@@ -523,27 +813,6 @@ export function announcementPanel(
         else composerControls.push(button("change-channel", "changeChannel"));
       }
     }
-    if (
-      draft &&
-      (allowedSection === "send" ||
-        allowedSection === "embed" ||
-        allowedSection === "edit" ||
-        allowedSection === "templates")
-    ) {
-      const refs = [
-        ...(draft.fields ?? []).map(
-          (f, i) => i + 1 + ". " + entityName(f.name),
-        ),
-        ...(draft.links ?? []).map(
-          (link, i) => i + 1 + ". [" + entityName(link.label) + "]",
-        ),
-      ];
-      if (refs.length)
-        embed.addFields({
-          name: l("field") + " / " + l("link"),
-          value: refs.join("\n").slice(0, 1024),
-        });
-    }
     const formButtons = forms.map((form) =>
       button(
         "open-" + form,
@@ -551,7 +820,7 @@ export function announcementPanel(
           ? "write"
           : draft?.type === "text" && form === "media"
             ? "imageOnly"
-            : form,
+            : formLabel(form),
         form === "body" || (form === "content" && draft?.type === "text")
           ? ButtonStyle.Primary
           : ButtonStyle.Secondary,
@@ -568,10 +837,42 @@ export function announcementPanel(
               : "next",
         ),
       );
+    if (forms.includes("media")) {
+      if (draft?.type === "text") forms.push("upload");
+      else composerControls.push(button("open-upload", "upload"));
+      if ((draft?.image || draft?.uploadedImage) && composerControls.length < 5)
+        composerControls.push(button("image-clear", "clearImage"));
+    }
+    if (forms.includes("body")) {
+      const tools = [
+        button("editor-colors", "colors"),
+        button("editor-footer", "footerMenu"),
+        button("editor-field", "field"),
+        button("editor-link", "link"),
+      ];
+      if (
+        allowedSection === "edit" &&
+        allowed(
+          draft?.type === "embed"
+            ? "announcement.embed"
+            : "announcement.publish",
+        )
+      )
+        tools.push(button("duplicate-draft", "duplicateDraft"));
+      buttons(...tools);
+    } else if (
+      allowedSection === "edit" &&
+      draft &&
+      allowed("announcement.publish")
+    )
+      composerControls.push(button("duplicate-draft", "duplicateDraft"));
     for (let i = 0; i < formButtons.length; i += 5)
       buttons(...formButtons.slice(i, i + 5));
     if (composerControls.length) buttons(...composerControls);
-    return base;
+    return draft &&
+      (forms.includes("content") || allowedSection === "templates")
+      ? withPreview()
+      : { ...base, attachments: [] };
   }
 
   async function handle(
@@ -592,6 +893,10 @@ export function announcementPanel(
     if (action === "ann-home" && interaction.isButton()) {
       delete a.section;
       delete a.preview;
+      delete a.editor;
+      delete a.selected;
+      delete a.mass;
+      delete a.detail;
     } else if (
       interaction.isButton() &&
       (action.startsWith("ann-go-") || action === "ann-settings")
@@ -602,7 +907,14 @@ export function announcementPanel(
       requireCondition(
         Object.hasOwn(sections, next) && allowed(sections[next]),
       );
-      if (next === "send" || next === "embed") {
+      delete a.editor;
+      delete a.selected;
+      delete a.mass;
+      if (next === "panels") {
+        delete a.draft;
+        delete a.existing;
+        delete a.channelId;
+      } else if (isComposer(next)) {
         if (a.existing) delete a.channelId;
         if (
           a.existing ||
@@ -616,6 +928,12 @@ export function announcementPanel(
       } else if (next === "edit" || next === "delete") {
         delete a.existing;
       }
+      if (next === "templates") {
+        delete a.draft;
+        delete a.templateId;
+        delete a.templateName;
+      }
+      delete a.detail;
       a.section = next;
       a.page = 0;
       delete a.preview;
@@ -625,17 +943,187 @@ export function announcementPanel(
       const section = a.section;
       requireCondition(section && allowed(sections[section]));
       if (
+        interaction.isButton() &&
+        (action === "ann-panel-links" || action === "ann-panel-directory")
+      ) {
+        requireCondition(section === "panels");
+        a.draft = panelStarter(
+          action === "ann-panel-links" ? "links" : "directory",
+        );
+        delete a.channelId;
+      } else if (
+        interaction.isButton() &&
+        (action === "ann-template-use" || action === "ann-duplicate-draft")
+      ) {
+        const source = section === "history" ? a.detail?.draft : draft;
+        requireCondition(
+          source &&
+            (section === "templates" ||
+              section === "edit" ||
+              section === "history"),
+        );
+        const target = source.type === "embed" ? "embed" : "send";
+        requireCondition(allowed(sections[target]));
+        a.section = target;
+        a.draft = structuredClone(source);
+        delete a.detail;
+        delete a.existing;
+        delete a.channelId;
+        delete a.preview;
+        delete a.publishAttempt;
+      } else if (interaction.isButton() && action === "ann-template-list") {
+        requireCondition(section === "templates");
+        delete a.draft;
+        delete a.templateId;
+        delete a.templateName;
+      } else if (action.startsWith("ann-editor-") && interaction.isButton()) {
+        const editor = action.slice(11);
+        requireCondition(
+          draft?.type === "embed" &&
+            (isComposer(section) ||
+              section === "edit" ||
+              section === "templates"),
+        );
+        delete a.selected;
+        if (editor === "back") delete a.editor;
+        else {
+          requireCondition(
+            editor === "field" ||
+              editor === "link" ||
+              editor === "footer" ||
+              editor === "colors",
+            "invalid",
+          );
+          a.editor = editor;
+        }
+      } else if (action === "ann-image-clear" && interaction.isButton()) {
+        requireCondition(draft && validForm("media", section, draft));
+        delete draft.image;
+        delete draft.uploadedImage;
+      } else if (action === "ann-color" && interaction.isStringSelectMenu()) {
+        requireCondition(
+          draft?.type === "embed" && a.editor === "colors" && chosen,
+          "invalid",
+        );
+        if (chosen === "noColor") delete draft.color;
+        else {
+          requireCondition(Object.hasOwn(presets, chosen), "invalid");
+          draft.color = presets[chosen];
+        }
+      } else if (action === "ann-item" && interaction.isStringSelectMenu()) {
+        const count =
+          a.editor === "field" ? draft?.fields?.length : draft?.links?.length;
+        requireCondition(
+          count && chosen && /^\d{1,2}$/.test(chosen) && Number(chosen) < count,
+          "invalid",
+        );
+        a.selected = Number(chosen);
+      } else if (action.startsWith("ann-item-") && interaction.isButton()) {
+        const items = a.editor === "field" ? draft?.fields : draft?.links;
+        const index = a.selected;
+        requireCondition(
+          items && index !== undefined && items[index],
+          "invalid",
+        );
+        if (action === "ann-item-remove") {
+          items.splice(index, 1);
+          delete a.selected;
+        } else if (
+          action === "ann-item-layout" &&
+          a.editor === "field" &&
+          draft?.fields?.[index]
+        ) {
+          draft.fields[index].inline = !draft.fields[index].inline;
+        } else {
+          requireCondition(
+            action === "ann-item-up" || action === "ann-item-down",
+            "invalid",
+          );
+          const target = index + (action === "ann-item-up" ? -1 : 1);
+          requireCondition(items[target], "invalid");
+          moveItem<(typeof items)[number]>(items, index, target);
+          a.selected = target;
+        }
+      } else if (
+        ["ann-entries", "ann-entries-back"].includes(action) &&
+        interaction.isButton()
+      ) {
+        requireCondition(
+          draft?.panelKind &&
+            a.selected !== undefined &&
+            draft.fields?.[a.selected],
+          "invalid",
+        );
+        a.editor = action === "ann-entries" ? "entries" : "field";
+        delete a.entry;
+      } else if (action === "ann-entry" && interaction.isStringSelectMenu()) {
+        const field =
+          a.selected === undefined ? undefined : draft?.fields?.[a.selected];
+        requireCondition(
+          a.editor === "entries" &&
+            field &&
+            chosen &&
+            /^\d{1,2}$/.test(chosen) &&
+            Number(chosen) < Math.min(25, panelEntries(field.value).length),
+          "invalid",
+        );
+        a.entry = Number(chosen);
+      } else if (
+        ["ann-entry-remove", "ann-entry-up", "ann-entry-down"].includes(
+          action,
+        ) &&
+        interaction.isButton()
+      ) {
+        const field =
+          a.selected === undefined ? undefined : draft?.fields?.[a.selected];
+        const index = a.entry;
+        requireCondition(
+          a.editor === "entries" && field && index !== undefined,
+          "invalid",
+        );
+        const items = panelEntries(field.value);
+        requireCondition(items[index], "invalid");
+        if (action === "ann-entry-remove") {
+          items.splice(index, 1);
+          delete a.entry;
+        } else {
+          const target = index + (action === "ann-entry-up" ? -1 : 1);
+          requireCondition(items[target] && target < 25, "invalid");
+          moveItem(items, index, target);
+          a.entry = target;
+        }
+        field.value = items.join("\n") || "—";
+      } else if (
+        ["ann-footer-clear", "ann-time", "ann-brand"].includes(action) &&
+        interaction.isButton()
+      ) {
+        requireCondition(
+          draft?.type === "embed" && a.editor === "footer",
+          "invalid",
+        );
+        const next = structuredClone(draft);
+        if (action === "ann-time") next.timestamp = !next.timestamp;
+        else if (action === "ann-brand") next.footer = "Prime Tanki eSports";
+        else {
+          delete next.footer;
+          delete next.footerIcon;
+        }
+        requireCondition(validateDraftShape(next), "invalid");
+        a.draft = next;
+      } else if (
         action === "ann-channel" &&
         chosen &&
         interaction.isStringSelectMenu()
       ) {
-        requireCondition(section === "send" || section === "embed");
+        requireCondition(isComposer(section));
         await service.selectDestination(guild, session.owner, chosen);
         a.channelId = chosen;
         delete a.choosingChannel;
       } else if (action === "ann-change-channel" && interaction.isButton()) {
-        requireCondition(section === "send" || section === "embed");
+        requireCondition(isComposer(section));
         a.choosingChannel = true;
+        delete a.preview;
+        delete a.mass;
       } else if (
         section === "settings" &&
         action === "ann-channels" &&
@@ -717,7 +1205,11 @@ export function announcementPanel(
           a.staffCapability,
           action === "ann-allow",
         );
-      } else if (action === "ann-template" && chosen) {
+      } else if (
+        ["ann-template-built-in", "ann-template-custom"].includes(action) &&
+        chosen &&
+        interaction.isStringSelectMenu()
+      ) {
         requireCondition(section === "templates");
         if (chosen === "newTemplate") {
           a.draft = { type: "embed", content: "" };
@@ -725,22 +1217,24 @@ export function announcementPanel(
           delete a.templateName;
           return "update";
         }
-        const row = (await service.templates(guild.id, a.page)).find(
-          (row) => row.id === chosen,
-        );
-        const starter = /^default-\d$/.test(chosen)
+        const starter = /^default-\d{1,2}$/.test(chosen)
           ? templateStarter(Number(chosen.slice(8)), language)
           : undefined;
+        const row = starter
+          ? undefined
+          : await service.template(guild, session.owner, chosen);
         requireCondition(row || starter, "missing");
         a.draft = row
           ? structuredClone(row.draft)
-          : {
-              type: "embed",
-              content: "",
-              title: starter!.name,
-              color: presets.blue,
-              fields: starter!.fields,
-            };
+          : starter!.panelKind
+            ? panelStarter(starter!.panelKind)
+            : {
+                type: "embed",
+                content: "",
+                title: starter!.name,
+                color: presets[starter!.color],
+                fields: starter!.fields,
+              };
         if (row) a.templateId = row.id;
         else delete a.templateId;
         a.templateName = row?.name ?? starter!.name;
@@ -752,25 +1246,33 @@ export function announcementPanel(
             Math.min(10000, a.page + (chosen === "prev" ? -1 : 1)),
           );
         else {
-          const [target, id] = chosen.split(":");
-          requireCondition(
-            id &&
-              (target === "edit" || target === "delete") &&
-              allowed(sections[target]),
-          );
-          const row = await service.lookup(
-            guild,
-            session.owner,
-            id,
-            target === "edit" ? "announcement.edit" : "announcement.delete",
-          );
-          requireCondition(row.status === "published", "missing");
-          a.section = target;
-          a.existing = row;
-          a.draft = structuredClone(row.draft);
-          a.channelId = row.channelId;
-          if (target === "delete") a.preview = randomUUID();
+          a.detail = await service.historyDetail(guild, session.owner, chosen);
+          a.draft = structuredClone(a.detail.draft);
         }
+      } else if (action === "ann-history-back" && interaction.isButton()) {
+        requireCondition(section === "history");
+        delete a.detail;
+        delete a.draft;
+      } else if (
+        ["ann-detail-edit", "ann-detail-delete"].includes(action) &&
+        interaction.isButton()
+      ) {
+        requireCondition(section === "history" && a.detail?.messageId);
+        const target = action === "ann-detail-edit" ? "edit" : "delete";
+        requireCondition(allowed(sections[target]));
+        const row = await service.lookup(
+          guild,
+          session.owner,
+          a.detail.messageId,
+          sections[target] as "announcement.edit" | "announcement.delete",
+        );
+        requireCondition(row.status === "published", "missing");
+        a.section = target;
+        a.existing = row;
+        a.draft = structuredClone(row.draft);
+        a.channelId = row.channelId;
+        delete a.detail;
+        if (target === "delete") a.preview = randomUUID();
       } else if (
         interaction.isButton() &&
         (opensAnnouncementForm(action) ||
@@ -811,6 +1313,7 @@ export function announcementPanel(
           if (a.publishAttempt?.fingerprint !== fingerprint)
             a.publishAttempt = { fingerprint, key: randomUUID() };
           a.preview = a.publishAttempt.key;
+          delete a.mass;
           return "update";
         }
         if (chosen === "discard") {
@@ -823,11 +1326,16 @@ export function announcementPanel(
           delete a.publishAttempt;
           return "update";
         }
-        const form = chosen as Form;
+        const editing = chosen === "field-edit" || chosen === "link-edit";
+        const form = (editing ? chosen.replace(/-edit$/, "") : chosen) as Form;
+        requireCondition(
+          !editing || (a.editor === form && a.selected !== undefined),
+          "invalid",
+        );
         requireCondition(validForm(form, section, draft), "invalid");
         const modal = new ModalBuilder()
-          .setTitle(l(form).slice(0, 45))
-          .setCustomId(customId(session, "ann-submit-" + form));
+          .setTitle(l(formLabel(form)).slice(0, 45))
+          .setCustomId(customId(session, "ann-submit-" + chosen));
         const input = (
           id: string,
           key: CopyKey,
@@ -847,6 +1355,18 @@ export function announcementPanel(
               .setTextInputComponent(text),
           );
         };
+        if (form === "upload")
+          modal.addLabelComponents(
+            new LabelBuilder()
+              .setLabel(l("uploadImage"))
+              .setFileUploadComponent(
+                new FileUploadBuilder()
+                  .setCustomId("image")
+                  .setMinValues(1)
+                  .setMaxValues(1)
+                  .setRequired(true),
+              ),
+          );
         if (form === "find") input("value", "find", 120);
         if (form === "content")
           input("content", "content", 2000, draft?.content, true);
@@ -859,7 +1379,7 @@ export function announcementPanel(
             draft?.description?.slice(0, 4000),
             true,
           );
-          input("color", "color", 12, draft?.color);
+          input("titleUrl", "titleUrl", 2048, draft?.titleUrl);
         }
         if (form === "media") {
           input("image", "image", 2048, draft?.image);
@@ -867,31 +1387,142 @@ export function announcementPanel(
             input("thumbnail", "thumbnail", 2048, draft.thumbnail);
             input("author", "author", 256, draft.author);
             input("authorIcon", "authorIcon", 2048, draft.authorIcon);
+            input("authorUrl", "authorUrl", 2048, draft.authorUrl);
           }
         }
         if (form === "footer") {
           input("footer", "footer", 2048, draft?.footer, true);
           input("footerIcon", "footerIcon", 2048, draft?.footerIcon);
-          input("timestamp", "timestamp", 1, draft?.timestamp ? "1" : "0");
+        }
+        if (form === "hex") input("color", "hex", 7, draft?.color);
+        if (form === "entry-add" || form === "entry-edit") {
+          const field =
+            a.selected === undefined ? undefined : draft?.fields?.[a.selected];
+          requireCondition(
+            a.editor === "entries" && field && draft?.panelKind,
+            "invalid",
+          );
+          const original =
+            form === "entry-edit" && a.entry !== undefined
+              ? panelEntries(field.value)[a.entry]
+              : undefined;
+          requireCondition(form === "entry-add" || original, "invalid");
+          const entry = parsePanelEntry(original ?? "");
+          if (draft.panelKind === "links") {
+            input("name", "name", 100, entry.name);
+            input("value", "url", 512, entry.url);
+          } else {
+            const channel = new ChannelSelectMenuBuilder()
+              .setCustomId("channel")
+              .addChannelTypes(...directoryTypes)
+              .setRequired(true);
+            if (entry.channelId && guild.channels.cache.has(entry.channelId))
+              channel.setDefaultChannels(entry.channelId);
+            modal.addLabelComponents(
+              new LabelBuilder()
+                .setLabel(l("directoryChannel"))
+                .setChannelSelectMenuComponent(channel),
+            );
+            input("english", "englishDescription", 140, entry.english);
+            input("russian", "russianDescription", 140, entry.russian);
+          }
         }
         if (form === "field" || form === "link") {
-          input("number", "number", 2);
-          input("name", "name", form === "field" ? 256 : 80);
+          const index = editing ? a.selected! : -1;
+          const field = draft?.fields?.[index];
+          const link = draft?.links?.[index];
+          input(
+            "name",
+            "name",
+            form === "field" ? 256 : 80,
+            form === "field" ? field?.name : link?.label,
+          );
           input(
             "value",
             form === "field" ? "value" : "url",
             form === "field" ? 1024 : 512,
-            "",
+            form === "field" ? field?.value : link?.url,
             form === "field",
           );
-          if (form === "field") input("inline", "inline", 1);
+          if (form === "link") input("emoji", "emoji", 100, link?.emoji);
         }
         if (form === "filter") {
-          input("channel", "channelId", 20, a.filters.channel);
-          input("actor", "actorId", 20, a.filters.actor);
-          input("status", "filterStatus", 12, a.filters.status);
+          const channel = new ChannelSelectMenuBuilder()
+            .setCustomId("channel")
+            .addChannelTypes(...destinationChannelTypes)
+            .setMinValues(0)
+            .setRequired(false);
+          if (a.filters.channel && guild.channels.cache.has(a.filters.channel))
+            channel.setDefaultChannels(a.filters.channel);
+          const actor = new UserSelectMenuBuilder()
+            .setCustomId("actor")
+            .setMinValues(0)
+            .setRequired(false);
+          if (a.filters.actor) actor.setDefaultUsers(a.filters.actor);
+          const status = new StringSelectMenuBuilder()
+            .setCustomId("status")
+            .addOptions(
+              {
+                label: l("anyStatus"),
+                value: "any",
+                default: !a.filters.status,
+              },
+              ...statuses.map((key) => ({
+                label:
+                  l(statusLabels[key]!) +
+                  (key === "pending" || key === "editing" || key === "deleting"
+                    ? " · " +
+                      l(
+                        key === "pending"
+                          ? "publish"
+                          : key === "editing"
+                            ? "edit"
+                            : "delete",
+                      )
+                    : ""),
+                value: key,
+                default: a.filters.status === key,
+              })),
+            );
+          const type = new StringSelectMenuBuilder()
+            .setCustomId("type")
+            .addOptions(
+              { label: l("anyType"), value: "any", default: !a.filters.type },
+              {
+                label: l("messageType"),
+                value: "text",
+                default: a.filters.type === "text",
+              },
+              {
+                label: l("embedType"),
+                value: "embed",
+                default: a.filters.type === "embed",
+              },
+            );
+          modal.addLabelComponents(
+            new LabelBuilder()
+              .setLabel(l("channel"))
+              .setChannelSelectMenuComponent(channel),
+            new LabelBuilder()
+              .setLabel(l("actorId"))
+              .setUserSelectMenuComponent(actor),
+            new LabelBuilder()
+              .setLabel(l("publicationStatus"))
+              .setStringSelectMenuComponent(status),
+            new LabelBuilder()
+              .setLabel(l("publicationType"))
+              .setStringSelectMenuComponent(type),
+          );
         }
-        if (form === "log") input("value", "log", 20);
+        if (form === "log")
+          modal.addLabelComponents(
+            new LabelBuilder().setLabel(l("log")).setChannelSelectMenuComponent(
+              new ChannelSelectMenuBuilder()
+                .setCustomId("logChannel")
+                .addChannelTypes(...destinationChannelTypes)
+                .setRequired(true),
+            ),
+          );
         if (form === "save" || form === "duplicate")
           input("value", "templateName", 80, a.templateName);
         await interaction.showModal(modal);
@@ -904,7 +1535,11 @@ export function announcementPanel(
           token === String(session.revision),
           "confirmationInvalid",
         );
-        const form = action.slice("ann-submit-".length) as Form;
+        const submitted = action.slice("ann-submit-".length);
+        const editing = submitted === "field-edit" || submitted === "link-edit";
+        const form = (
+          editing ? submitted.replace(/-edit$/, "") : submitted
+        ) as Form;
         requireCondition(validForm(form, section, draft), "invalid");
         const value = (id: string) =>
           interaction.fields.getTextInputValue(id).trim();
@@ -925,24 +1560,28 @@ export function announcementPanel(
           a.channelId = row.channelId;
           if (section === "delete") a.preview = randomUUID();
         } else if (form === "filter") {
-          const channel = value("channel"),
-            actor = value("actor"),
-            status = value("status");
-          requireCondition(
-            (!channel || snowflakePattern.test(channel)) &&
-              (!actor || snowflakePattern.test(actor)) &&
-              (!status || statuses.includes(status)),
-            "invalid",
-          );
+          const channel = interaction.fields
+            .getSelectedChannels("channel")
+            ?.first()?.id;
+          const actor = interaction.fields
+            .getSelectedUsers("actor")
+            ?.first()?.id;
+          const status = interaction.fields.getStringSelectValues("status")[0];
+          const type = interaction.fields.getStringSelectValues("type")[0];
           a.filters = {
             ...(channel ? { channel } : {}),
             ...(actor ? { actor } : {}),
-            ...(status ? { status } : {}),
+            ...(status && statuses.includes(status) ? { status } : {}),
+            ...(type === "text" || type === "embed" ? { type } : {}),
           };
           a.page = 0;
-        } else if (form === "log")
-          await service.setLog(guild, session.owner, value("value"));
-        else if (form === "save" || form === "duplicate") {
+        } else if (form === "log") {
+          const channel = interaction.fields
+            .getSelectedChannels("logChannel", true)
+            .first();
+          requireCondition(channel, "invalid");
+          await service.setLog(guild, session.owner, channel.id);
+        } else if (form === "save" || form === "duplicate") {
           requireCondition(draft, "invalid");
           const row = await service.saveTemplate(
             guild,
@@ -961,77 +1600,128 @@ export function announcementPanel(
           if (form === "body") {
             next.title = value("title") || undefined;
             next.description = value("description") || undefined;
-            const color = value("color").toLowerCase();
-            next.color =
-              (Object.hasOwn(presets, color)
-                ? presets[color]
-                : color.replace(/^#/, "")) || undefined;
+            next.titleUrl = value("titleUrl") || undefined;
+          }
+          if (form === "hex")
+            next.color = value("color").replace(/^#/, "") || undefined;
+          if (form === "upload") {
+            const attachment = interaction.fields
+              .getUploadedFiles("image")
+              ?.first();
+            const image = attachment && (await readStudioImage(attachment));
+            if (!image) throw new AnnouncementPanelError("invalidImage");
+            delete next.image;
+            next.uploadedImage = image;
           }
           if (form === "media") {
             const image = value("image");
-            if (image) next.image = image;
-            else delete next.image;
+            if (image) {
+              next.image = image;
+              delete next.uploadedImage;
+            } else delete next.image;
             if (next.type === "embed") {
               next.thumbnail = value("thumbnail") || undefined;
               next.author = value("author") || undefined;
               next.authorIcon = value("authorIcon") || undefined;
+              next.authorUrl = value("authorUrl") || undefined;
             }
           }
           if (form === "footer") {
-            requireCondition(
-              ["", "0", "1"].includes(value("timestamp")),
-              "invalid",
-            );
             next.footer = value("footer") || undefined;
             next.footerIcon = value("footerIcon") || undefined;
-            next.timestamp = value("timestamp") === "1";
           }
-          if (form === "field" || form === "link") {
-            const rows =
-              form === "field"
-                ? [...(next.fields ?? [])]
-                : [...(next.links ?? [])];
-            const number = value("number"),
-              index = number ? Number(number) - 1 : rows.length,
-              entry = value("value"),
-              name = value("name");
+          if (form === "entry-add" || form === "entry-edit") {
+            const field =
+              a.selected === undefined ? undefined : next.fields?.[a.selected];
             requireCondition(
-              (!number || /^[1-9]\d?$/.test(number)) &&
-                index >= 0 &&
-                index <= rows.length,
+              a.editor === "entries" && field && next.panelKind,
               "invalid",
             );
-            if (!entry) {
-              requireCondition(index < rows.length, "invalid");
-              rows.splice(index, 1);
-            } else {
-              requireCondition(name, "invalid");
-              if (form === "field")
-                requireCondition(
-                  ["", "0", "1"].includes(value("inline")),
-                  "invalid",
-                );
-              rows[index] =
-                form === "field"
-                  ? { name, value: entry, inline: value("inline") === "1" }
-                  : { label: name, url: entry };
+            const items = panelEntries(field.value);
+            const index = form === "entry-add" ? items.length : a.entry;
+            requireCondition(
+              index !== undefined &&
+                index < 25 &&
+                (form === "entry-add" || items[index]),
+              "invalid",
+            );
+            let entry: string | undefined;
+            if (next.panelKind === "links")
+              entry = panelLink(value("name"), value("value"));
+            else {
+              const channel = interaction.fields
+                .getSelectedChannels("channel", true)
+                .first();
+              const english = value("english");
+              const russian = value("russian");
+              requireCondition(
+                channel &&
+                  interaction.guildId === guild.id &&
+                  !/[\r\n|]/.test(english + russian),
+                "invalid",
+              );
+              const description =
+                english || russian
+                  ? " · " + english + (russian ? " | " + russian : "")
+                  : "";
+              entry = channelMention(channel.id) + description;
             }
-            if (form === "field")
-              next.fields = rows as NonNullable<AnnouncementDraft["fields"]>;
-            else next.links = rows as NonNullable<AnnouncementDraft["links"]>;
+            requireCondition(entry, "invalid");
+            items[index] = "• " + entry;
+            field.value = items.join("\n");
           }
-          requireCondition(
-            validateDraft(next) || validateDraftShape(next),
-            "invalid",
-          );
+          if (form === "field" || form === "link") {
+            requireCondition(
+              a.editor === form && (!editing || a.selected !== undefined),
+              "invalid",
+            );
+            const name = value("name");
+            const entry = value("value");
+            requireCondition(name && entry, "invalid");
+            if (form === "field") {
+              const fields = (next.fields ??= []);
+              const index = editing ? a.selected! : fields.length;
+              fields[index] = {
+                name,
+                value: entry,
+                inline: fields[index]?.inline ?? a.draft?.panelKind === "links",
+              };
+            } else {
+              const links = (next.links ??= []);
+              const index = editing ? a.selected! : links.length;
+              const emoji = value("emoji");
+              links[index] = {
+                label: name,
+                url: entry,
+                ...(emoji ? { emoji } : {}),
+              };
+            }
+          }
+          if (form === "body" && next.titleUrl && !next.title)
+            throw new AnnouncementPanelError("titleDependency");
+          if (
+            form === "media" &&
+            (next.authorIcon || next.authorUrl) &&
+            !next.author
+          )
+            throw new AnnouncementPanelError("authorDependency");
+          if (form === "footer" && next.footerIcon && !next.footer)
+            throw new AnnouncementPanelError("footerDependency");
+          requireCondition(validateDraftShape(next), "invalid");
           a.draft = next;
         }
-      } else if (action === "ann-cancel" && interaction.isButton())
-        delete a.preview;
-      else if (
-        (action === "ann-confirm" || action === "ann-mass") &&
+      } else if (
+        ["ann-cancel", "ann-continue"].includes(action) &&
         interaction.isButton()
       ) {
+        delete a.preview;
+        delete a.mass;
+      } else if (action === "ann-mass" && interaction.isButton()) {
+        requireCondition(
+          a.preview && section !== "delete" && allowed("announcement.mentions"),
+        );
+        a.mass = true;
+      } else if (action === "ann-confirm" && interaction.isButton()) {
         requireCondition(
           a.preview && draft && a.channelId,
           "confirmationInvalid",
@@ -1041,7 +1731,7 @@ export function announcementPanel(
           key,
           channelId: a.channelId,
           draft,
-          allowMass: action === "ann-mass",
+          allowMass: a.mass ?? false,
           action:
             section === "edit"
               ? "edit"
@@ -1057,6 +1747,7 @@ export function announcementPanel(
         delete a.channelId;
         delete a.choosingChannel;
         delete a.publishAttempt;
+        delete a.mass;
         return "success";
       } else requireCondition(false, "invalid");
     }
@@ -1078,7 +1769,16 @@ function validForm(
   return (
     form === "content" ||
     form === "media" ||
+    form === "upload" ||
     (draft.type === "embed" &&
-      ["body", "footer", "field", "link"].includes(form))
+      [
+        "body",
+        "footer",
+        "field",
+        "link",
+        "hex",
+        "entry-add",
+        "entry-edit",
+      ].includes(form))
   );
 }

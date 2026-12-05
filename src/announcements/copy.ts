@@ -2,6 +2,175 @@ import type { Language } from "../localization.js";
 import { languageIndex } from "../localization/suite.js";
 
 const copy = {
+  unset: ["Unconfigured", "Не настроено", "Quraşdırılmayıb"],
+  anyStatus: ["Any status", "Любой статус", "İstənilən status"],
+  anyType: ["Any type", "Любой тип", "İstənilən növ"],
+  publicationType: ["Publication type", "Тип публикации", "Dərc növü"],
+  publicationStatus: [
+    "Publication status",
+    "Статус публикации",
+    "Dərc statusu",
+  ],
+  messageType: ["Plain message", "Текстовое сообщение", "Mətn mesajı"],
+  embedType: ["Embed", "Эмбед", "Embed"],
+  publishing: ["Review publication", "Проверка публикации", "Dərcə baxış"],
+  footerDependency: [
+    "Enter footer text to display a footer icon.",
+    "Введите текст подписи, чтобы добавить значок подписи.",
+    "Alt yazı ikonunu göstərmək üçün mətn daxil edin.",
+  ],
+  authorDependency: [
+    "Enter an author name to display the author icon or link.",
+    "Укажите имя автора, чтобы добавить значок или ссылку.",
+    "Müəllif ikonu və ya keçidi üçün müəllif adını daxil edin.",
+  ],
+  titleDependency: [
+    "Enter a title to make it clickable.",
+    "Введите заголовок, чтобы добавить к нему ссылку.",
+    "Keçid əlavə etmək üçün başlıq daxil edin.",
+  ],
+  entries: ["Manage Entries", "Управление записями", "Bəndləri idarə et"],
+  entryAdd: ["Add Entry", "Добавить запись", "Bənd əlavə et"],
+  entryEdit: ["Edit Entry", "Изменить запись", "Bəndi dəyiş"],
+  englishDescription: [
+    "English description",
+    "Описание на английском",
+    "İngiliscə təsvir",
+  ],
+  russianDescription: [
+    "Russian description",
+    "Описание на русском",
+    "Rusca təsvir",
+  ],
+  chooseEntry: ["Select an entry", "Выберите запись", "Bənd seçin"],
+  historyDetails: [
+    "Publication details",
+    "Сведения о публикации",
+    "Dərc məlumatları",
+  ],
+  backHistory: ["Back to history", "Назад к истории", "Tarixçəyə qayıt"],
+  upload: ["Upload image", "Загрузить изображение", "Şəkil yüklə"],
+  uploadImage: [
+    "PNG, JPEG or WebP, up to 256 KiB",
+    "PNG, JPEG или WebP, до 256 КиБ",
+    "PNG, JPEG və ya WebP, 256 KiB-dək",
+  ],
+  invalidImage: [
+    "Choose a PNG, JPEG or WebP image up to 256 KiB and 4096 × 4096 pixels.",
+    "Выберите PNG, JPEG или WebP до 256 КиБ и 4096 × 4096 пикселей.",
+    "256 KiB və 4096 × 4096 piksel həddinədək PNG, JPEG və ya WebP seçin.",
+  ],
+  clearImage: ["Remove image", "Удалить изображение", "Şəkli sil"],
+  linksPanel: ["Links panel", "Панель ссылок", "Keçid paneli"],
+  directoryPanel: ["Channel directory", "Каталог каналов", "Kanal kataloqu"],
+  directoryChannel: [
+    "Add a channel mention",
+    "Добавить упоминание канала",
+    "Kanal qeydini əlavə et",
+  ],
+  changedOutside: [
+    "This message changed outside the Studio. Review the original message before making changes.",
+    "Сообщение изменилось вне Студии. Перед внесением изменений проверьте оригинал.",
+    "Mesaj Studiyadan kənarda dəyişib. Dəyişiklik etməzdən əvvəl orijinal mesaja baxın.",
+  ],
+  panels: ["Information Panels", "Информационные панели", "Məlumat panelləri"],
+  colors: ["Embed color", "Цвет эмбеда", "Embed rəngi"],
+  hex: ["Custom HEX", "Свой HEX", "Xüsusi HEX"],
+  purple: ["🟣 Prime Purple", "🟣 Фиолетовый Prime", "🟣 Prime bənövşəyisi"],
+  green: [
+    "🟢 eSports Green",
+    "🟢 Киберспортивный зелёный",
+    "🟢 E-idman yaşılı",
+  ],
+  blue: ["🔵 Official Blue", "🔵 Официальный синий", "🔵 Rəsmi mavi"],
+  gold: ["🟡 Tournament Gold", "🟡 Турнирное золото", "🟡 Turnir qızılı"],
+  orange: [
+    "🟠 Warning Orange",
+    "🟠 Оранжевый для предупреждений",
+    "🟠 Xəbərdarlıq narıncısı",
+  ],
+  red: [
+    "🔴 Critical Red",
+    "🔴 Красный для важных событий",
+    "🔴 Kritik qırmızı",
+  ],
+  gray: ["⚙️ Neutral Gray", "⚙️ Нейтральный серый", "⚙️ Neytral boz"],
+  white: ["⚪ White", "⚪ Белый", "⚪ Ağ"],
+  black: ["⚫ Black", "⚫ Чёрный", "⚫ Qara"],
+  noColor: ["Clear color", "Убрать цвет", "Rəngi sil"],
+  authorUrl: [
+    "Author URL (HTTPS)",
+    "Ссылка автора (HTTPS)",
+    "Müəllif keçidi (HTTPS)",
+  ],
+  titleUrl: [
+    "Title URL (HTTPS)",
+    "Ссылка заголовка (HTTPS)",
+    "Başlıq keçidi (HTTPS)",
+  ],
+  addField: ["Add Field", "Добавить поле", "Sahə əlavə et"],
+  editField: ["Edit Field", "Изменить поле", "Sahəni dəyiş"],
+  addLink: [
+    "Add Link Button",
+    "Добавить кнопку-ссылку",
+    "Keçid düyməsi əlavə et",
+  ],
+  editLink: [
+    "Edit Link Button",
+    "Изменить кнопку-ссылку",
+    "Keçid düyməsini dəyiş",
+  ],
+  removeItem: ["Remove", "Удалить", "Sil"],
+  upItem: ["Move Up", "Поднять", "Yuxarı çək"],
+  downItem: ["Move Down", "Опустить", "Aşağı çək"],
+  side: ["Side by side", "В одной строке", "Yan-yana"],
+  full: ["Full width", "На всю ширину", "Tam enli"],
+  emoji: ["Emoji (optional)", "Эмодзи (необязательно)", "Emoji (istəyə bağlı)"],
+  showTime: ["Show Timestamp", "Показать время", "Vaxtı göstər"],
+  hideTime: ["Hide Timestamp", "Скрыть время", "Vaxtı gizlət"],
+  branding: [
+    "Use Server Branding",
+    "Добавить подпись сервера",
+    "Server imzasını əlavə et",
+  ],
+  removeFooter: ["Remove Footer", "Убрать подпись", "Alt yazını sil"],
+  footerMenu: ["Footer and Timestamp", "Подпись и время", "Alt yazı və vaxt"],
+  continueEditing: [
+    "Continue Editing",
+    "Продолжить редактирование",
+    "Redaktəyə davam et",
+  ],
+  mentionsOff: [
+    "Mentions suppressed",
+    "Уведомления отключены",
+    "Bildirişlər söndürülüb",
+  ],
+  mentionsOn: [
+    "Mass mentions enabled",
+    "Массовые упоминания включены",
+    "Kütləvi bildirişlər aktivdir",
+  ],
+  requestFailed: [
+    "The Studio could not complete this request. Check publication history before retrying a publish, edit, or delete.",
+    "Не удалось выполнить действие. Перед повтором публикации, изменения или удаления проверьте историю.",
+    "Studiya əməliyyatı tamamlaya bilmədi. Dərc, redaktə və ya silməni təkrarlamazdan əvvəl tarixçəni yoxlayın.",
+  ],
+  builtIn: ["Built-in starters", "Готовые шаблоны", "Hazır şablonlar"],
+  customTemplates: [
+    "Custom templates",
+    "Пользовательские шаблоны",
+    "Fərdi şablonlar",
+  ],
+  useTemplate: [
+    "Use in new draft",
+    "Использовать в новом черновике",
+    "Yeni qaralamada istifadə et",
+  ],
+  duplicateDraft: [
+    "Duplicate as Draft",
+    "Создать копию в черновике",
+    "Qaralama kimi kopyala",
+  ],
   title: ["Announcement Studio", "Студия объявлений", "Elan studiyası"],
   send: ["Create Message", "Создать сообщение", "Mesaj yarat"],
   embed: ["Create Embed", "Создать эмбед", "Embed yarat"],
@@ -48,9 +217,9 @@ const copy = {
     "Удалить опубликованное сообщение",
     "Dərc edilmiş mesajı sil",
   ],
-  history: ["Message History", "История публикаций", "Paylaşım tarixçəsi"],
-  templates: ["Saved Templates", "Сохранённые шаблоны", "Saxlanmış şablonlar"],
-  settings: ["Announcement Settings", "Настройки объявлений", "Elan ayarları"],
+  history: ["Publication History", "История публикаций", "Paylaşım tarixçəsi"],
+  templates: ["Template Library", "Библиотека шаблонов", "Şablon kitabxanası"],
+  settings: ["Studio Settings", "Настройки объявлений", "Elan ayarları"],
   noChannels: [
     "No publication channels are configured. Ask a server administrator to configure the announcement allowlist.",
     "Каналы для публикаций не настроены. Попросите администратора сервера настроить список разрешённых каналов.",
@@ -86,11 +255,6 @@ const copy = {
   ],
   heading: ["Title", "Заголовок", "Başlıq"],
   description: ["Description", "Описание", "Təsvir"],
-  color: [
-    "HEX or blue, green, red, gold, purple",
-    "HEX или blue, green, red, gold, purple",
-    "HEX və ya blue, green, red, gold, purple",
-  ],
   media: ["Images and author", "Изображения и автор", "Şəkillər və müəllif"],
   image: [
     "Main image HTTPS URL",
@@ -108,62 +272,24 @@ const copy = {
     "HTTPS-ссылка на значок автора",
     "Müəllif ikonunun HTTPS ünvanı",
   ],
-  footer: ["Footer and timestamp", "Подвал и время", "Alt yazı və vaxt"],
+  footer: ["Edit Footer", "Изменить подпись", "Alt yazını dəyiş"],
   footerIcon: [
     "Footer icon HTTPS URL",
     "HTTPS-ссылка на значок подвала",
     "Alt yazı ikonunun HTTPS ünvanı",
   ],
-  timestamp: [
-    "Timestamp (1 to show, 0 to hide)",
-    "Время (1 — показать, 0 — скрыть)",
-    "Vaxt (1 — göstər, 0 — gizlət)",
-  ],
-  field: [
-    "Add, replace or remove a field",
-    "Добавить, заменить или удалить поле",
-    "Sahə əlavə et, dəyiş və ya sil",
-  ],
-  number: [
-    "Position (blank to append)",
-    "Позиция (пусто для добавления)",
-    "Mövqe (əlavə etmək üçün boş saxlayın)",
-  ],
+  field: ["Fields", "Поля", "Sahələr"],
   name: ["Name", "Название", "Ad"],
-  value: [
-    "Value (blank to remove at position)",
-    "Значение (пусто для удаления по позиции)",
-    "Dəyər (mövqedən silmək üçün boş)",
-  ],
-  inline: ["Inline (1 or 0)", "В строке (1 или 0)", "Eyni sətirdə (1 və ya 0)"],
-  link: [
-    "Add, replace or remove a link",
-    "Добавить, заменить или удалить ссылку",
-    "Keçid əlavə et, dəyiş və ya sil",
-  ],
-  url: [
-    "HTTPS URL (blank to remove at position)",
-    "HTTPS-ссылка (пусто для удаления)",
-    "HTTPS ünvanı (silmək üçün boş)",
-  ],
+  value: ["Field text", "Текст поля", "Sahə mətni"],
+  link: ["Link Buttons", "Кнопки-ссылки", "Keçid düymələri"],
+  url: ["HTTPS URL", "HTTPS-ссылка", "HTTPS ünvanı"],
   channel: ["Destination channel", "Канал публикации", "Paylaşım kanalı"],
-  channelId: ["Channel ID", "ID канала", "Kanal ID-si"],
-  actorId: ["Staff user ID", "ID сотрудника", "Əməkdaşın istifadəçi ID-si"],
+  actorId: ["Staff member", "Сотрудник", "Heyət üzvü"],
   filter: ["Filter history", "Фильтры истории", "Tarixçə filtrləri"],
-  filterStatus: [
-    "Status (published, deleted, missing, failed)",
-    "Статус (published, deleted, missing, failed)",
-    "Status (published, deleted, missing, failed)",
-  ],
   find: [
     "Discord message ID or link",
     "ID или ссылка на сообщение Discord",
     "Discord mesaj ID-si və ya keçidi",
-  ],
-  allowlist: [
-    "Allowed channel IDs, separated by spaces",
-    "ID разрешённых каналов через пробел",
-    "İcazəli kanal ID-ləri, boşluqla ayırın",
   ],
   log: [
     "Announcement log channel",
@@ -201,14 +327,13 @@ const copy = {
     "Qaralamanı hazırlayın və dərc etməzdən əvvəl önbaxışı açın.",
   ],
   preview: ["Preview", "Предпросмотр", "Önbaxış"],
-  editDraft: ["Edit draft", "Изменить черновик", "Qaralamanı dəyiş"],
   confirm: ["Confirm", "Подтвердить", "Təsdiqlə"],
   mass: [
-    "Confirm with mass mentions",
-    "Подтвердить массовые упоминания",
-    "Kütləvi qeydlərlə təsdiqlə",
+    "Enable Mass Mentions",
+    "Включить массовые упоминания",
+    "Kütləvi bildirişləri aktiv et",
   ],
-  cancel: ["Cancel preview", "Отменить предпросмотр", "Önbaxışı ləğv et"],
+  cancel: ["Cancel", "Отмена", "Ləğv et"],
   discard: ["Discard draft", "Удалить черновик", "Qaralamanı sil"],
   invalid: [
     "Check the channel, fields, HTTPS URLs and Discord message limits.",
@@ -253,16 +378,29 @@ export const announcementCopy = (language: Language, key: keyof typeof copy) =>
   copy[key][languageIndex[language]];
 
 export const defaultTemplateNames = [
-  ["General Announcement", "Общее объявление", "Ümumi elan"],
+  ["Official Announcement", "Официальное объявление", "Rəsmi elan"],
   ["Tournament Announcement", "Объявление турнира", "Turnir elanı"],
   ["Tournament Registration", "Регистрация на турнир", "Turnir qeydiyyatı"],
   ["Match Schedule", "Расписание матчей", "Oyun cədvəli"],
-  ["Match Results", "Результаты матчей", "Oyun nəticələri"],
+  ["Tournament Results", "Результаты турнира", "Turnir nəticələri"],
   ["Tournament Winners", "Победители турнира", "Turnir qalibləri"],
   ["Rules Update", "Обновление правил", "Qayda yenilikləri"],
   ["Maintenance Notice", "Технические работы", "Texniki xidmət"],
   ["Important Information", "Важная информация", "Vacib məlumat"],
-  ["Server News", "Новости сервера", "Server xəbərləri"],
+  [
+    "Check-in Reminder",
+    "Напоминание о подтверждении участия",
+    "İştirak təsdiqi xatırlatması",
+  ],
+  [
+    "Player Disciplinary Announcement",
+    "Дисциплинарное объявление",
+    "Oyunçuya intizam tədbiri elanı",
+  ],
+  ["Staff Recruitment", "Набор сотрудников", "Heyətə qəbul"],
+  ["Clan Recruitment", "Набор в клан", "Klana qəbul"],
+  ["Official Links Panel", "Официальные ссылки", "Rəsmi keçidlər"],
+  ["Channel Directory Panel", "Каталог каналов", "Kanal kataloqu"],
 ] as const;
 
 const starterFields = {
@@ -291,6 +429,11 @@ const templateFields = [
   ["effective", "details"],
   ["schedule", "impact"],
   ["details", "next"],
+  ["deadline", "next"],
+  ["effective", "details"],
+  ["details", "deadline"],
+  ["teams", "deadline"],
+  ["details", "next"],
   ["details", "next"],
 ] as const;
 export function templateStarter(index: number, language: Language) {
@@ -298,6 +441,31 @@ export function templateStarter(index: number, language: Language) {
   if (!name) return undefined;
   return {
     name,
+    color: (
+      [
+        "purple",
+        "gold",
+        "green",
+        "blue",
+        "gold",
+        "gold",
+        "orange",
+        "orange",
+        "blue",
+        "green",
+        "red",
+        "green",
+        "green",
+        "purple",
+        "purple",
+      ] as const
+    )[index]!,
+    panelKind:
+      index === 13
+        ? ("links" as const)
+        : index === 14
+          ? ("directory" as const)
+          : undefined,
     fields: templateFields[index]!.map((field) => ({
       name: starterFields[field][languageIndex[language]],
       value: "—",

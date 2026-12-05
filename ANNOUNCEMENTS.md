@@ -1,30 +1,61 @@
-# Announcement Studio 0.8.1
+# Professional Embed Studio 0.9.0
 
-Open **Announcement Studio** from the private `/manager` panel. The Studio home has buttons for Create Message, Create Embed, Edit Published Message, Delete Published Message, Message History, Saved Templates, and Settings. Studio, Back, and Close remain available while composing.
+Open **Announcement Studio** in the private `/manager` panel. The Studio shows the actions available to the staff member.
 
-## Configuration and release
+| Studio home              | Workflow                                                                                                                |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| Create Message           | Select a channel, compose multiline Markdown, optionally add an image, then preview and publish.                        |
+| Create Embed             | Select a channel, then customize the body, color, media, footer, fields and link buttons.                               |
+| Information Panels       | Start a bilingual links panel or channel directory. Update published panels from their original records.                |
+| Edit Published Message   | Find a tracked message by ID or same-guild Discord link, revise it privately and confirm the update.                    |
+| Delete Published Message | Find a tracked message, check the original and confirm deletion.                                                        |
+| Publication History      | Filter by channel, staff member, type or status. Open a record to view, edit, delete or duplicate it.                   |
+| Template Library         | Start with one of 15 presets or a blank template. Save, rename with Save, duplicate, delete or reuse a custom template. |
+| Studio Settings          | Manage allowed channels, the announcement log destination and role capabilities.                                        |
 
-1. Review the local patch, then commit, push and deploy it to the existing Render service. This fix requires no additional migration, runtime grants or environment variables on the configured database. Check `/readyz` before opening the Manager.
-2. Run `npm run register:commands` from the released checkout with the configured guild credentials. This refreshes the existing guild commands with the announcement capabilities and log category.
-3. Open **`/manager` → Announcement Studio → Announcement Settings → Publication channels**. Select the approved text or announcement channels and click **Save channels**. Set the staff log destination from Announcement Settings. Staff need View Channel in destinations they use. The bot needs View Channel, Send Messages, Embed Links and Read Message History. Mass-mention confirmation also requires Mention Everyone for both the staff actor and the bot in the destination.
-4. From Announcement Settings, an authorized server owner or administrator can open **Staff permissions**, select a Discord role, choose a capability, and click **Allow** or **Deny**. Explicit denials take precedence for affected staff. `announcement.history` views publication history, `announcement.publish` publishes plain messages, `announcement.embed` publishes embed drafts, `announcement.edit` edits and `announcement.delete` deletes. `announcement.templates` manages custom templates, `announcement.settings` manages the allowlist and log destination, and `announcement.mentions` permits explicit mass-mention confirmation. The bot and delegated staff do not need Administrator.
+## Compose and publish
 
-If **Create Message** or **Create Embed** shows no publication channels, open **Announcement Settings** from the same panel and verify the saved channels. The publication picker shows only allowed channels the staff member can view and in which the bot can send messages and embeds. If `/config staff` displays only older capabilities after registration, reopen Discord's command picker and confirm the registration targeted the intended guild.
+- Use the body form for the title, clickable title URL and Markdown description. Use the content form for text outside the embed. The color picker offers nine presets, a custom HEX value and a clear option.
+- Select a field by name to edit, remove, reorder or change its layout. Select a link button by label to edit its HTTPS URL, label and optional emoji. Footer controls set the footer, timestamp and optional Prime Tanki eSports branding.
+- Use **Media** for HTTPS images, thumbnails and icons. **Upload image** accepts PNG, JPEG and WebP for the main image, up to 256 KiB and 4096 × 4096 pixels. The bot needs **Attach Files** in the destination. Image bytes persist in the stored draft so saved templates and published drafts remain editable.
+- For an information panel, open the field manager, select a section and open **Manage Entries**. Enter real website destinations for links. For a directory, select a server channel and optionally add English and Russian descriptions. Section order and layout are editable. Each section supports up to 25 entries within Discord's 1,024-character field limit.
+- The private preview updates while you work. Select **Preview** to review the channel, staff account, publication type and mention status. Continue editing, change the channel, cancel or publish. Enable mass mentions explicitly on the review screen, then select **Publish**. The default suppresses mentions.
+- Edit a published panel through its original record to retain its message ID, publishing staff member and audit trail. Duplicate a record to create a fresh draft. Detected external changes block edits and deletion.
 
-For a fresh database, the original v0.8.0 schema and runtime permissions are defined in [0004_announcements.sql](drizzle/0004_announcements.sql) and [grant-prime-bot.sql](drizzle/grant-prime-bot.sql).
+## Permissions and storage
+
+Staff need **View Channel** in their destinations. The bot needs **View Channel**, **Send Messages**, **Embed Links** and **Read Message History**. Mass mentions require **Mention Everyone** for staff and bot in the destination plus the staff capability.
+
+| Capability               | Access                                            |
+| ------------------------ | ------------------------------------------------- |
+| `announcement.publish`   | Publish plain messages                            |
+| `announcement.embed`     | Publish embeds and information panels             |
+| `announcement.history`   | Browse and inspect publication records            |
+| `announcement.edit`      | Update tracked announcements                      |
+| `announcement.delete`    | Delete tracked announcements                      |
+| `announcement.templates` | Manage custom templates                           |
+| `announcement.settings`  | Manage publication channels and announcement logs |
+| `announcement.mentions`  | Enable mass mentions on the confirmation screen   |
+
+The guild owner or an administrator can set role policies. The Studio rechecks current authorization on submission and on publication. Drafts expire with the Manager session. Templates, tracked messages and audit records persist in PostgreSQL.
+
+## Release and rollback
+
+1. With the Node.js version pinned in `.node-version`, run `npm ci`, `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` and `npm run build`.
+2. After explicit production approval, commit and push the reviewed changes to the existing Render deploy branch. Deploy one instance with build command `npm ci --include=dev && npm run build` and start command `npm start`.
+3. Verify `/healthz` and `/readyz`, then run the approved Discord smoke test. The existing `/manager` registration, database schema, runtime grants and environment settings support this upgrade.
+4. For a fresh or pre-v0.8 database, apply the existing [announcement migration](drizzle/0004_announcements.sql) and [runtime grants](drizzle/grant-prime-bot.sql) under the normal migration approval process.
+5. To roll back, redeploy the previous Render release and keep the database and audit rows. Earlier Studio versions cannot render or save all v0.9.0 draft properties. Restore v0.9.0 to manage those drafts fully.
 
 ## Manual Discord smoke test
 
-1. Use a disposable channel and separate test staff and player accounts. Check that a normal player cannot open announcement management and a history-only staff member cannot publish. Revoke publish access after a preview and verify confirmation is rejected.
-2. Open Create Message with an empty allowlist and verify the settings shortcut. Add and save the disposable channel. Open Create Message again, select the channel, enter multiline Markdown and add an optional HTTPS image. Preview privately. Edit, preview again, then publish. Verify the bot authored exactly one message. Try confirming twice and verify that channels outside the allowlist are absent.
-3. Build an embed with the content, body, media and footer forms. Add a field or button with an empty position, replace it by entering its one-based position, and remove it by leaving the value or URL blank at that position. Check an invalid URL, oversized draft, custom HEX or preset color, timestamp and HTTPS buttons. Preview before publishing. Confirm that normal publication suppresses mentions. Use the separate mass-mention confirmation only in a disposable test channel with authorized test roles.
-4. Use Message History filters for channel ID, staff user ID and status. Open a published message, edit it from history, and try a direct same-guild link or message ID. Verify ordinary user and system messages fail lookup. Delete a test announcement after confirmation. Delete a different test announcement manually in Discord and refresh history with a bot that can read the channel.
-5. Open Saved Templates. Select a built-in starter or start a blank template. Save a custom version, rename it with Save, duplicate it under a new name, then remove the custom copy. Open a fresh Manager session and verify the saved original is still present. To use a selected template as a starting draft, return to Studio and choose Create Embed or Create Message to match its type.
-6. Confirm the Announcement log shows publication, edit, deletion and configuration outcomes. Confirm the audit record stays after private success and error notices clear. Exercise EN, RU and AZ, Close and session expiry.
+1. In an approved disposable channel, test with the guild owner, delegated staff and an ordinary member. Check EN, RU and AZ controls, stale buttons and replayed modal submissions. Revoke a capability during composition and confirm the next change or publication is denied.
+2. Compose a plain message and an embed. Check HTTPS media, native upload and an invalid upload, color presets and HEX, title and author links, field layouts and ordering, branding, timestamp and emoji link buttons. Confirm that Studio controls stay private.
+3. Publish with mentions suppressed. Double-click confirmation and verify one public message. Separately test explicit mass mentions with approved accounts. Change the destination from confirmation and verify the new channel.
+4. Publish bilingual links and channel panels. Reorder entries, open hyperlinks and mentions as a reader, and update both originals. Check that their message IDs and publisher attribution stay the same.
+5. Test the four history filters, duplicate a record, edit a v0.8 announcement and confirm deletion of a disposable announcement. Check rejection of unrelated messages and tracked messages changed externally. Open a record for a message deleted outside the Studio and check its missing status.
+6. Create, rename, duplicate, reuse and delete a template. Reopen the Studio to verify persistence. Check announcement log delivery and audit records for publication, edit, deletion, settings and policy changes.
 
-## Limits and recovery
+Discord controls the exact layout of inline fields across clients. The embed description modal supports 4,000 characters. Open a publication's details to refresh its missing status. An interrupted Discord write can leave a pending or uncertain record. Inspect the destination and audit before creating a new publication.
 
-- The composer accepts message text and HTTPS images. It does not upload Discord file attachments. Embed descriptions entered through the modal are limited to 4,000 characters. Discord limits the total embed text to 6,000 characters, fields to 25, and the link row to five buttons. [Discord message limits](https://docs.discord.com/developers/resources/message) · [Discord component reference](https://docs.discord.com/developers/components/reference)
-- Drafts and previews live for the existing Manager session. Templates and publication history persist in PostgreSQL. Built-in templates are localized editable starters and are never sent automatically.
-- Only messages created through this feature are eligible for edit or deletion. Existing bot posts are not adopted by message ID. When Discord confirms a tracked message is missing, history updates its status. If the bot cannot read message history, the last recorded status remains.
-- A timeout or restart during a Discord write can leave an uncertain or in-progress record. The same confirmation cannot send again. Inspect the destination and audit before deciding whether to create a fresh announcement. Automatic replay and administrative reconciliation of ambiguous writes are outside this release.
+[Discord message and attachment limits](https://docs.discord.com/developers/resources/message) · [Discord modal and component reference](https://docs.discord.com/developers/components/reference)

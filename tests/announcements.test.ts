@@ -1,3 +1,14 @@
+import {
+  channelMention,
+  panelEntries,
+  panelLink,
+  panelStarter,
+  parsePanelEntry,
+} from "../src/announcements/studio.js";
+import {
+  readStudioImage,
+  studioImageExtension,
+} from "../src/announcements/media.js";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
@@ -134,7 +145,7 @@ describe("announcement content and capabilities", () => {
     expect(panelViews).toContain("announcements");
     for (const language of ["en", "ru", "az"] as const)
       expect(announcementCopy(language, "title")).toBeTruthy();
-    expect(defaultTemplateNames).toHaveLength(10);
+    expect(defaultTemplateNames).toHaveLength(15);
   });
 });
 
@@ -395,7 +406,7 @@ describe("announcements with the migrated database", () => {
       async (guild, event) =>
         (await store.audit({ ...event, guildId: guild.id }))!,
     );
-    expect(await freshService.templates(guildId)).toContainEqual(row);
+    expect(await freshService.template(guild, ownerId, row.id)).toEqual(row);
     await freshService.saveTemplate(guild, ownerId, plain, "New Name", row.id);
     const copy = await freshService.saveTemplate(guild, ownerId, plain, "Copy");
     await freshService.deleteTemplate(guild, ownerId, row.id);
@@ -430,6 +441,24 @@ describe("announcements with the migrated database", () => {
     ).rejects.toThrow("denied");
     send.mockResolvedValueOnce({ id: anotherChannel, createdAt: new Date() });
     await service.execute(guild, outsider, embed);
+    await service.setStaffPermission(
+      guild,
+      ownerId,
+      staffRoleId,
+      "announcement.embed",
+      false,
+    );
+    await expect(
+      service.execute(guild, outsider, { ...embed, key: randomUUID() }),
+    ).rejects.toThrow("denied");
+    expect(send).toHaveBeenCalledOnce();
+    await service.setStaffPermission(
+      guild,
+      ownerId,
+      staffRoleId,
+      "announcement.embed",
+      true,
+    );
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({
         allowedMentions: {
@@ -441,6 +470,297 @@ describe("announcements with the migrated database", () => {
         embeds: [expect.anything()],
       }),
     );
+  });
+
+  it("manages previews, named fields, layouts, buttons and bilingual panel entries", async () => {
+    const { guild } = fixture();
+    const studio = announcementPanel(service);
+    const session = createSessions().open(guildId, ownerId);
+    session.view = "announcements";
+    session.announcement = {
+      section: "panels",
+      draft: panelStarter("links"),
+      channelId,
+      page: 0,
+      filters: {},
+    };
+    const act = (action: string, input: object = {}) =>
+      studio.handle(
+        {
+          isAnySelectMenu: () => false,
+          isButton: () => true,
+          ...input,
+        } as never,
+        guild,
+        session,
+        "az",
+        () => true,
+        "ann-" + action,
+        String(session.revision),
+      );
+    const select = (action: string, value: string) =>
+      act(action, {
+        isAnySelectMenu: () => true,
+        isStringSelectMenu: () => true,
+        isButton: () => false,
+        values: [value],
+      });
+    const submit = (form: string, values: Record<string, string>) =>
+      act("submit-" + form, {
+        isButton: () => false,
+        isModalSubmit: () => true,
+        fields: { getTextInputValue: (id: string) => values[id] ?? "" },
+      });
+    const render = async () => {
+      const layout = await studio.render(
+        guild,
+        session,
+        "az",
+        () => true,
+        panelLayout(
+          "az",
+          session,
+          new EmbedBuilder().setTitle("Studio"),
+          false,
+          false,
+          false,
+        ),
+      );
+      expect(layout.components.length).toBeLessThanOrEqual(5);
+      for (const row of layout.components)
+        expect(row.toJSON().components.length).toBeLessThanOrEqual(5);
+      return layout;
+    };
+    await act("editor-field");
+    await select("item", "1");
+    await act("item-up");
+    await act("item-layout");
+    expect(session.announcement.draft?.fields?.[0]).toMatchObject({
+      name: "Additionally | Дополнительно",
+      inline: false,
+    });
+    await act("entries");
+    await submit("entry-add", {
+      name: "Rules | Правила",
+      value: "https://example.com/rules",
+    });
+    expect((await render()).embeds[0]?.toJSON().fields?.[0]?.value).toContain(
+      "[Rules | Правила](https://example.com/rules)",
+    );
+    await act("entries-back");
+    await act("editor-link");
+    await submit("link", {
+      name: "Schedule",
+      value: "https://example.com/schedule",
+      emoji: "📅",
+    });
+    await submit("link", { name: "Rules", value: "https://example.com/rules" });
+    await select("item", "1");
+    await act("item-up");
+    await submit("link-edit", {
+      name: "Official Rules",
+      value: "https://example.com/rules",
+    });
+    expect(
+      (await render()).components.at(-1)?.toJSON().components,
+    ).toMatchObject([
+      { label: "Official Rules" },
+      { label: "Schedule", emoji: { name: "📅" } },
+    ]);
+    await expect(
+      submit("link-edit", { name: "Invalid", value: "javascript:alert(1)" }),
+    ).rejects.toThrow("invalid");
+    await act("editor-back");
+    await act("preview");
+    expect((await render()).embeds[0]?.toJSON().title).toBe("Links | Ссылки");
+    const directory = panelStarter("directory");
+    session.announcement.draft = directory;
+    delete session.announcement.preview;
+    await act("editor-field");
+    await select("item", "0");
+    await act("entries");
+    await act("submit-entry-add", {
+      isButton: () => false,
+      isModalSubmit: () => true,
+      guildId,
+      fields: {
+        getTextInputValue: (id: string) =>
+          id === "english" ? "Rules" : "Правила",
+        getSelectedChannels: () =>
+          new Collection([[channelId, { id: channelId }]]),
+      },
+    });
+    expect((await render()).embeds[0]?.toJSON().fields?.[0]?.value).toBe(
+      "• " + channelMention(channelId) + " · Rules | Правила",
+    );
+    expect(
+      parsePanelEntry(
+        panelEntries(session.announcement.draft.fields![0]!.value)[0]!,
+      ),
+    ).toEqual({
+      channelId,
+      english: "Rules",
+      russian: "Правила",
+    });
+  });
+
+  it("renders separate Discord component IDs for built-in and saved templates", async () => {
+    const { guild } = fixture();
+    await service.saveTemplate(guild, ownerId, plain, "Preview template");
+    const studio = announcementPanel(service);
+    const session = createSessions().open(guildId, ownerId);
+    session.view = "announcements";
+    session.announcement = { section: "templates", page: 0, filters: {} };
+    const view = await studio.render(
+      guild,
+      session,
+      "ru",
+      () => true,
+      panelLayout(
+        "ru",
+        session,
+        new EmbedBuilder().setTitle("Studio"),
+        false,
+        false,
+        false,
+      ),
+    );
+    const options = view.components
+      .flatMap((row) => row.toJSON().components)
+      .filter((component) => "options" in component);
+    expect(options).toHaveLength(2);
+    expect(new Set(options.map((component) => component.custom_id)).size).toBe(
+      2,
+    );
+    expect(options[0]?.options).toHaveLength(16);
+    await studio.handle(
+      {
+        isAnySelectMenu: () => true,
+        isButton: () => false,
+        isStringSelectMenu: () => true,
+        values: ["default-14"],
+      } as never,
+      guild,
+      session,
+      "ru",
+      () => true,
+      "ann-template-built-in",
+      String(session.revision),
+    );
+    expect(session.announcement.draft?.panelKind).toBe("directory");
+  });
+
+  it("validates media uploads and emits a Discord attachment reference", () => {
+    const png = Buffer.from("89504e470d0a1a0a0000000000000000", "hex");
+    expect(studioImageExtension(png)).toBe("png");
+    expect(
+      studioImageExtension(Buffer.from("<script>alert(1)</script>")),
+    ).toBeUndefined();
+    expect(
+      panelLink("Rules", "https://user:secret@example.com"),
+    ).toBeUndefined();
+    const imageDraft: AnnouncementDraft = {
+      type: "text",
+      content: "",
+      uploadedImage: png.toString("base64"),
+    };
+    expect(validateDraft(imageDraft)).toBe(true);
+    const payload = announcementPayload(imageDraft);
+    expect(payload.files?.[0]?.attachment).toEqual(png);
+    expect(payload.embeds[0]?.toJSON().image?.url).toBe(
+      "attachment://studio-image.png",
+    );
+    expect(
+      validateDraft({ ...imageDraft, image: "https://example.com/image.png" }),
+    ).toBe(false);
+  });
+
+  it("rejects external edits while preserving publication ownership and records", async () => {
+    const { guild, send, fetchMessage, edit, remove } = fixture();
+    const externalMessageId = (BigInt(messageId) + 500n).toString();
+    await service.setChannels(guild, ownerId, [channelId]);
+    send.mockResolvedValueOnce({
+      id: externalMessageId,
+      createdAt: new Date(),
+    });
+    await service.execute(guild, ownerId, {
+      key: randomUUID(),
+      channelId,
+      draft: plain,
+      allowMass: false,
+      action: "send",
+    });
+    const original = await service.lookup(
+      guild,
+      ownerId,
+      externalMessageId,
+      "announcement.delete",
+    );
+    const externallyEdited = {
+      author: { id: guild.client.user.id },
+      editedTimestamp: Date.now(),
+      content: "Externally changed",
+      edit,
+      delete: remove,
+    };
+    fetchMessage.mockResolvedValueOnce(externallyEdited);
+    await expect(
+      service.execute(guild, ownerId, {
+        key: randomUUID(),
+        channelId,
+        draft: plain,
+        allowMass: false,
+        action: "delete",
+        existing: original,
+      }),
+    ).rejects.toMatchObject({
+      constructor: expect.objectContaining({
+        name: "AnnouncementChangedOutside",
+      }),
+    });
+    expect(remove).not.toHaveBeenCalled();
+    expect(
+      await service.historyDetail(guild, ownerId, original.id),
+    ).toMatchObject({
+      actorId: ownerId,
+      messageId: externalMessageId,
+      status: "published",
+    });
+  });
+
+  it("downloads only bounded images from Discord's attachment CDN", async () => {
+    const data = Buffer.from("89504e470d0a1a0a0000000000000000", "hex");
+    const file = {
+      size: data.length,
+      width: 16,
+      height: 16,
+      contentType: "image/png",
+      url: "https://cdn.discordapp.com/attachments/1/2/studio.png",
+    } as Parameters<typeof readStudioImage>[0];
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(data));
+    try {
+      expect(
+        await readStudioImage({
+          ...file,
+          url: "https://cdn.discordapp.com.example/attachments/1/2/a.png",
+        }),
+      ).toBeUndefined();
+      expect(await readStudioImage({ ...file, size: 262145 })).toBeUndefined();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(await readStudioImage(file)).toBe(data.toString("base64"));
+      expect(fetchMock).toHaveBeenCalledWith(expect.any(URL), {
+        redirect: "error",
+        signal: expect.any(AbortSignal),
+      });
+      fetchMock.mockResolvedValueOnce(
+        new Response(Buffer.concat([data, data])),
+      );
+      await expect(readStudioImage(file)).resolves.toBeUndefined();
+    } finally {
+      fetchMock.mockRestore();
+    }
   });
 
   it("composes and cancels a private preview within Discord's five-row limit", async () => {
@@ -645,8 +965,12 @@ describe("announcements with the migrated database", () => {
         await submit(form, {
           content: plain.content,
           title: "Finals",
-          color: "gold",
         });
+        if (section === "embed") {
+          await click("ann-editor-colors");
+          await select("ann-color", "gold");
+          await click("ann-editor-back");
+        }
         await click("ann-preview");
         expect((await render()).components.length).toBeLessThanOrEqual(5);
         if (section === "embed")
@@ -791,9 +1115,21 @@ describe("announcements with the migrated database", () => {
       expect(policies).not.toHaveBeenCalled();
       const modal = showModal.mock.calls[0]?.[0].toJSON();
       expect(modal.title).toBe(announcementCopy("az", "content"));
-      await dispatch("modal", modal.custom_id);
+      const submitted = await dispatch("modal", modal.custom_id);
+      expect(submitted.deferred).toBe(true);
       expect(policies).toHaveBeenCalled();
-      await dispatch("button", idFor("ann-preview"));
+      const updatedViewCount = edits.length;
+      await dispatch("modal", modal.custom_id);
+      expect(edits).toHaveLength(updatedViewCount);
+      const preview = idFor("ann-preview");
+      policies.mockRejectedValueOnce(new Error("Temporary database outage"));
+      await dispatch("button", preview);
+      expect(followUp).toHaveBeenLastCalledWith({
+        content: announcementCopy("az", "requestFailed"),
+        flags: MessageFlags.Ephemeral,
+      });
+      expect(edits).toHaveLength(updatedViewCount);
+      await dispatch("button", preview);
       expect(idFor("ann-confirm")).toBeTruthy();
     } finally {
       policies.mockRestore();

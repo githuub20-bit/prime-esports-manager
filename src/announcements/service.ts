@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import {
   DiscordAPIError,
   PermissionFlagsBits as P,
@@ -17,9 +17,11 @@ import {
   destinationChannel,
   destinationChannelTypes,
   requireCondition,
+  Rejection,
   selectedMember,
   selectedRole,
   selectedTextChannel,
+  uuidPattern,
 } from "../management/discord.js";
 import {
   announcementCapabilities,
@@ -36,6 +38,7 @@ import {
 
 export type Publication = typeof messages.$inferSelect;
 export const historyPageSize = 8;
+export class AnnouncementChangedOutside extends Error {}
 
 export function announcementStorageIssue(error: unknown) {
   for (let cause = error, depth = 0; depth < 5; depth++) {
@@ -141,6 +144,18 @@ export function createAnnouncements(
 
   return {
     channels,
+    async logChannel(guildId: string) {
+      const [row] = await db
+        .select({ id: logDestinations.channelId })
+        .from(logDestinations)
+        .where(
+          and(
+            eq(logDestinations.guildId, guildId),
+            eq(logDestinations.category, "announcement-logs"),
+          ),
+        );
+      return row?.id;
+    },
     async staffPermissions(guild: Guild, actorId: string, roleId: string) {
       await authorize(guild, actorId, "configure");
       await authorize(guild, actorId, "announcement.settings");
@@ -213,7 +228,12 @@ export function createAnnouncements(
     async history(
       guild: Guild,
       actorId: string,
-      filters: { channel?: string; actor?: string; status?: string },
+      filters: {
+        channel?: string;
+        actor?: string;
+        status?: string;
+        type?: AnnouncementDraft["type"];
+      },
       page: number,
     ) {
       const actor = await authorize(guild, actorId, "announcement.history");
@@ -227,21 +247,42 @@ export function createAnnouncements(
       if (filters.channel) where.push(eq(messages.channelId, filters.channel));
       if (filters.actor) where.push(eq(messages.actorId, filters.actor));
       if (filters.status) where.push(eq(messages.status, filters.status));
-      const rows = await db
-        .select()
+      if (filters.type)
+        where.push(sql`${messages.draft}->>'type' = ${filters.type}`);
+      return db
+        .select({
+          id: messages.id,
+          guildId: messages.guildId,
+          channelId: messages.channelId,
+          actorId: messages.actorId,
+          messageId: messages.messageId,
+          status: messages.status,
+          createdAt: messages.createdAt,
+          publishedAt: messages.publishedAt,
+          editedAt: messages.editedAt,
+          editorId: messages.editorId,
+          deletedAt: messages.deletedAt,
+          deleterId: messages.deleterId,
+          draft: sql<
+            Pick<AnnouncementDraft, "title" | "type" | "content">
+          >`jsonb_build_object('type', ${messages.draft}->>'type', 'title', ${messages.draft}->>'title', 'content', left(${messages.draft}->>'content', 100))`,
+        })
         .from(messages)
         .where(and(...where))
         .orderBy(desc(messages.createdAt), desc(messages.id))
         .limit(historyPageSize + 1)
         .offset(page * historyPageSize);
-      return Promise.all(
-        rows.map((row) => {
-          const channel = visible.get(row.channelId);
-          return channel && (channel.type === 0 || channel.type === 5)
-            ? checkMessage(guild, channel, row)
-            : row;
-        }),
-      );
+    },
+    async historyDetail(guild: Guild, actorId: string, id: string) {
+      const actor = await authorize(guild, actorId, "announcement.history");
+      requireCondition(uuidPattern.test(id), "invalid");
+      const [row] = await db
+        .select()
+        .from(messages)
+        .where(identity(guild.id, id));
+      requireCondition(row, "missing");
+      const channel = await selectedTextChannel(guild, actor, row.channelId);
+      return checkMessage(guild, channel, row);
     },
     async lookup(
       guild: Guild,
@@ -306,6 +347,13 @@ export function createAnnouncements(
         action !== "send",
       );
       const payload = announcementPayload(draft, allowMass);
+      if (action !== "delete" && payload.files?.length) {
+        const bot = guild.members.me;
+        requireCondition(
+          bot && channel.permissionsFor(bot).has(P.AttachFiles),
+          "channelBotPermissions",
+        );
+      }
       if (allowMass) {
         requireCondition(
           action !== "delete" && payload.allowedMentions.roles.length <= 100,
@@ -394,8 +442,18 @@ export function createAnnouncements(
             message.author.id === guild.client.user.id && !message.webhookId,
             "denied",
           );
-          if (action === "edit") await message.edit(payload);
-          else await message.delete();
+          if (
+            (typeof message.content === "string" &&
+              message.content !== existing!.draft.content) ||
+            (message.editedTimestamp &&
+              message.editedTimestamp > (existing!.editedAt?.getTime() ?? 0))
+          )
+            throw new AnnouncementChangedOutside();
+          const updated =
+            action === "edit"
+              ? await message.edit({ ...payload, attachments: [] })
+              : undefined;
+          if (action === "delete") await message.delete();
           await db
             .update(messages)
             .set(
@@ -403,7 +461,7 @@ export function createAnnouncements(
                 ? {
                     draft,
                     status: "published",
-                    editedAt: new Date(),
+                    editedAt: updated?.editedAt ?? new Date(),
                     editorId: actorId,
                   }
                 : {
@@ -425,13 +483,18 @@ export function createAnnouncements(
           error.status >= 400 &&
           error.status < 500 &&
           error.status !== 429;
-        const failure = missing
-          ? "missing"
-          : rejected
-            ? action === "send"
-              ? "failed"
-              : "published"
-            : "uncertain";
+        const conflict =
+          error instanceof Rejection ||
+          error instanceof AnnouncementChangedOutside;
+        const failure = conflict
+          ? "published"
+          : missing
+            ? "missing"
+            : rejected
+              ? action === "send"
+                ? "failed"
+                : "published"
+              : "uncertain";
         await db
           .update(messages)
           .set({ status: failure })
@@ -445,7 +508,7 @@ export function createAnnouncements(
           guild,
           actorId,
           action,
-          missing || rejected ? "failed" : "uncertain",
+          conflict || missing || rejected ? "failed" : "uncertain",
           claimed,
         );
         throw error;
@@ -489,12 +552,21 @@ export function createAnnouncements(
     },
     async templates(guildId: string, page = 0) {
       return db
-        .select()
+        .select({ id: templates.id, name: templates.name })
         .from(templates)
         .where(eq(templates.guildId, guildId))
         .orderBy(templates.name, templates.id)
         .limit(14)
         .offset(page * 14);
+    },
+    async template(guild: Guild, actorId: string, id: string) {
+      await authorize(guild, actorId, "announcement.templates");
+      requireCondition(uuidPattern.test(id), "invalid");
+      const [row] = await db
+        .select()
+        .from(templates)
+        .where(and(eq(templates.guildId, guild.id), eq(templates.id, id)));
+      return row;
     },
     async saveTemplate(
       guild: Guild,

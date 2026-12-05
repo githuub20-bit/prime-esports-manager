@@ -36,6 +36,7 @@ import {
   opensAnnouncementForm,
 } from "../announcements/panel.js";
 import {
+  AnnouncementChangedOutside,
   announcementStorageIssue,
   createAnnouncements,
 } from "../announcements/service.js";
@@ -1809,6 +1810,13 @@ export function createManagerPanel(
         await interaction.editReply({ ...payload, content: feedback ?? null });
       } catch (error) {
         if (action.startsWith("ann-")) {
+          if (error instanceof AnnouncementChangedOutside) {
+            await notice(
+              interaction,
+              announcementCopy(language, "changedOutside"),
+            );
+            return;
+          }
           const issue = announcementStorageIssue(error);
           if (issue || error instanceof AnnouncementPanelError) {
             if (issue)
@@ -1819,6 +1827,17 @@ export function createManagerPanel(
             const key =
               error instanceof AnnouncementPanelError ? error.copyKey : issue!;
             await notice(interaction, announcementCopy(language, key));
+            return;
+          }
+          if (!(error instanceof Rejection)) {
+            logger.warn(
+              { action, interactionId: interaction.id },
+              "Announcement request failed",
+            );
+            await notice(
+              interaction,
+              announcementCopy(language, "requestFailed"),
+            );
             return;
           }
         }

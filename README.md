@@ -35,7 +35,7 @@ Set `PLAYER_DM_ACTIONS` to a comma-separated subset of `warn,timeout,untimeout,k
 
 ## Manual GitHub and Render setup
 
-Version 0.8.1 provides the private **Announcement Studio** in `/manager`. See the [release and Discord smoke-test guide](ANNOUNCEMENTS.md) for channel setup, staff permissions, and guild registration.
+Version 0.9.0 provides the private **Professional Embed Studio** in `/manager`. Build and preview messages, embeds and bilingual information panels directly in Discord. See the [Studio workflow, release steps and Discord smoke tests](ANNOUNCEMENTS.md).
 
 1. Create a private GitHub repository in your intended account. Before committing locally, run `git status --short --ignored` and `git check-ignore .env`. Review the exact files you stage with `git diff --cached --name-only` and `git diff --cached`. Stage source, documentation, migrations, `.env.example`, and the public CA certificate if needed. Configure GitHub secret scanning and push protection if offered for your repository. Add the new GitHub URL as `origin` and push the reviewed branch.
 2. In Render, create a **Web Service** from that private GitHub repository and choose the intended branch, **Node**, and a single instance. The checked-in `.node-version` pins Node.js. Set **Build Command** to `npm ci --include=dev && npm run build`, **Start Command** to `npm start`, and **Health Check Path** to `/readyz`. Set `HOST=0.0.0.0` and let Render supply `PORT`. Free instances can sleep or restart, delaying Discord responses and expiration reconciliation. Use an always-on plan if continuous scheduling is required. [Render Web Services](https://render.com/docs/web-services) · [Node.js versions on Render](https://render.com/docs/node-version)
