@@ -1,4 +1,8 @@
-import { parseDuration, temporaryMaximum } from "../management/duration.js";
+import {
+  parseDuration,
+  temporaryMaximum,
+  temporaryMinimum,
+} from "../management/duration.js";
 import type { Capability } from "../management/policy.js";
 
 export const memberActions = [
@@ -30,16 +34,26 @@ export const mutationCaps = {
   temp: "temporary.write",
 } as const satisfies Record<string, Capability>;
 export const durationUnits = {
+  s: "seconds",
   m: "minutes",
   h: "hours",
   d: "days",
   w: "weeks",
 } as const;
 export function temporaryDuration(amount: string, unit: string) {
-  if (!/^[1-9]\d{0,5}$/.test(amount) || !Object.hasOwn(durationUnits, unit))
-    return null;
+  const result = validateTemporaryDuration(amount, unit);
+  return "value" in result ? result.value : null;
+}
+
+export function validateTemporaryDuration(amount: string, unit: string) {
+  if (!Object.hasOwn(durationUnits, unit))
+    return { error: "durationUnitRequired" } as const;
+  if (!/^[1-9]\d{0,6}$/.test(amount))
+    return { error: "durationWholeNumber" } as const;
   const value = amount + unit;
-  return parseDuration(value, temporaryMaximum) !== null ? value : null;
+  return parseDuration(value, temporaryMaximum, temporaryMinimum) === null
+    ? ({ error: "durationOutOfRange" } as const)
+    : { value };
 }
 export type PanelMutation = keyof typeof mutationCaps;
 export function isPanelMutation(value: string): value is PanelMutation {

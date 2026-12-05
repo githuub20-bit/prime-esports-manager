@@ -50,4 +50,5 @@ export function parseDuration(
 }
 
 export const temporaryMaximum = 30 * 86400;
+export const temporaryMinimum = 60;
 export const timeoutMaximum = 28 * 86400;

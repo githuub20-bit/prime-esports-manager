@@ -164,7 +164,11 @@ export function createEntrance(
   logger: Logger,
   testMode: boolean,
   testGuildId: string,
-  beginDiscordOAuth?: (guildId: string, userId: string) => string | undefined,
+  beginDiscordOAuth?: (
+    guildId: string,
+    userId: string,
+    onClose?: () => Promise<unknown>,
+  ) => string | undefined,
 ) {
   const db = store.db;
   const audit = createAudit(store, logger);
@@ -586,6 +590,7 @@ export function createEntrance(
       channelId: string,
       messageId: string,
       correlationId: string,
+      onClose?: () => Promise<unknown>,
     ) {
       requireCondition(guild.id === testGuildId);
       const published = await findSlot(guild.id, "verification");
@@ -602,7 +607,7 @@ export function createEntrance(
         actorId: userId,
         targetId: userId,
       });
-      return beginDiscordOAuth?.(guild.id, userId);
+      return beginDiscordOAuth?.(guild.id, userId, onClose);
     },
     async simulate(
       guild: Guild,

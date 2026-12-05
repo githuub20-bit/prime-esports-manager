@@ -1,5 +1,30 @@
 # Prime eSports Manager readiness report
 
+## Production QA for 0.7.1
+
+The public [liveness](https://prime-esports-manager.onrender.com/healthz) and [readiness](https://prime-esports-manager.onrender.com/readyz) endpoints returned HTTP 200. The OAuth callback returned HTTP 404. The application only registers that route when `DISCORD_OAUTH_REDIRECT_URI` is set. On Render, set it exactly to `https://prime-esports-manager.onrender.com/verification/discord/callback`. Registration in the Discord Developer Portal and configuration in Render are separate. An enabled callback requested without state should return HTTP 400. The callback uses Discord `identify` with S256 PKCE. Sessions are held in memory for five minutes, and a restart requires the user to request a fresh link.
+
+The local baseline and GitHub `main` were both at `bd68f85770e99f3400635a46f8a61f4735786b92`. No public deployment metadata identified the running Render commit. The baseline modal had four units and a six-digit amount cap. Its parser enforced the 60-second minimum and 30-day maximum, with one error for invalid amounts, missing units and policy limits. The exact input behind the reported live rejection was unavailable. Local changes add Seconds, allow the full seconds range, default to Minutes, and explain both the format and policy limits in each language. A shortening that would end the assignment immediately and an extension beyond 30 days from the assignment's start now have separate errors.
+
+Completed moderation and role action notices are ephemeral and clean up after about 15 seconds. Routed errors and disposable Manager notices clean up after about 30 seconds. The Manager panel, history, and persistent audit messages remain available through their existing paths. Authorization replies use a private link button, and are removed when their session is consumed or replaced, or when five minutes have passed. Discord webhook failures and process restarts can interrupt best-effort message cleanup. Consumed and expired authorization state remains unusable.
+
+The [manual Render settings](README.md#manual-github-and-render-setup) still apply. Use `HOST=0.0.0.0`, Render-managed `PORT`, `/readyz` for service health, `/healthz` for liveness monitoring, one bot instance, and the restricted `prime_bot` URI with `sslmode=verify-full`. Set `PLAYER_DM_ACTIONS=warn,timeout,untimeout,kick,ban,unban,temp,extend,shorten,cancel,temporary.expired` unless the owner specifically wants a different action set. Startup now warns if either player notifications or Discord OAuth2 is disabled by configuration. Existing DM branding, deduplication and error `50007` handling remain in place. Staff reasons stay internal because there is no separate player-visible reason field.
+
+### Read-only Discord permission and logging checks
+
+| Channels                                                     | Category synchronized | Verified + Muted can read | Can send | Can reply in threads |
+| ------------------------------------------------------------ | --------------------- | ------------------------- | -------- | -------------------- |
+| `general-общий-en`, `general-общий-ru`, `application-заявки` | No                    | Yes                       | No       | Yes                  |
+| `requests-запросы-mod`, `tcw-solo`, `recruit-набор-в-клан`   | Yes                   | Yes                       | Yes      | Yes                  |
+
+For the synchronized group, apply the Muted deny for **Send Messages** and **Send Messages in Threads** at the parent category if all synchronized children are intended to inherit it. Apply the thread-reply deny on each unsynchronized channel. Leave **View Channel** and **Read Message History** inherited or allowed as appropriate. Check conflicting allows on other roles and per-member overrides using a non-admin disposable member, and test an existing thread. The table models the roles `@everyone`, Verified and Muted from the live Discord overwrites. It does not include individual overrides or other roles.
+
+All ten configured audit destination channels still exist. Only `role-logs` is currently enabled for passive capture. Earlier delivery tests and historical role Gateway events remain in the live test report. This pass did not generate new production moderation or Gateway events.
+
+### Release and post-release checks
+
+Recommended release version is `0.7.1`. This patch changes runtime behavior and modal definitions. No slash-command re-registration or database migration is required. After approval and release, update the existing verification post in place if the refreshed bilingual copy should be published, confirm the public callback and dedicated test-account OAuth flow, then check a short temporary assignment and extension, reduction and cancellation. Use a designated member and disposable channel for destructive moderation, purge, slowmode, lock and unlock. An active-assignment restart test needs an approved restart. Validate other passive Gateway categories only after their logging policies are enabled.
+
 ## Repository audit
 
 The existing architecture already provides a guild-scoped interaction router, staff capabilities, role allowlists, protected members, owner-bound panel sessions, expiring confirmations, PostgreSQL case history, and temporary role reconciliation. Confirmed actions recheck staff permissions before execution. Temporary role removal requires Discord audit evidence that the bot still owns the grant. Leave uncertain assignments for staff review when that evidence is unavailable.

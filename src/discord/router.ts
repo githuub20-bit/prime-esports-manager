@@ -8,9 +8,16 @@ import {
   finishVerificationId,
   type Entrance,
 } from "../verification/entrance.js";
-import { t } from "../localization/suite.js";
 import type { LogEvent } from "../logging/events.js";
-import { MessageFlags, type Interaction } from "discord.js";
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  MessageFlags,
+  type Interaction,
+} from "discord.js";
+import { errorNoticeMs, expireReply } from "./cleanup.js";
+import { discordOAuthLifetimeMs } from "../verification/discord-oauth.js";
 import { managementCommands } from "../management/commands.js";
 import {
   auditId,
@@ -74,6 +81,7 @@ export function createInteractionRouter(deps: Dependencies) {
           content: translate(language, denial ?? "unknown"),
           flags: MessageFlags.Ephemeral,
         });
+        expireReply(() => interaction.deleteReply(), errorNoticeMs);
         return;
       }
 
@@ -124,11 +132,18 @@ export function createInteractionRouter(deps: Dependencies) {
         flags: MessageFlags.Ephemeral,
       } as const;
       try {
-        if (updatingMessage || interaction.replied)
-          await interaction.followUp(payload);
-        else if (interaction.deferred)
-          await interaction.editReply({ content: payload.content });
-        else await interaction.reply(payload);
+        if (updatingMessage || interaction.replied) {
+          const message = await interaction.followUp(payload);
+          expireReply(
+            () => interaction.webhook.deleteMessage(message.id),
+            errorNoticeMs,
+          );
+        } else {
+          if (interaction.deferred)
+            await interaction.editReply({ content: payload.content });
+          else await interaction.reply(payload);
+          expireReply(() => interaction.deleteReply(), errorNoticeMs);
+        }
       } catch (responseError) {
         deps.logger.warn(
           errorDetails(responseError),
@@ -193,20 +208,45 @@ export function createInteractionRouter(deps: Dependencies) {
               input.channelId,
               input.message.id,
               input.id,
+              () => input.deleteReply(),
             );
             const instructions = {
               en: "Discord identity test. You can sign in on the official eSports site separately. This test confirms only your Discord account.",
               ru: "Проверка аккаунта Discord. На официальный сайт eSports можно войти отдельно. Здесь подтверждается только аккаунт Discord.",
               az: "Discord hesabının yoxlanması. Rəsmi eSports saytına ayrıca daxil ola bilərsiniz. Burada yalnız Discord hesabı təsdiqlənir.",
             }[language];
-            await input.editReply(
-              authorizationUrl
-                ? instructions + "\n" + authorizationUrl
-                : t(language, "pending"),
-            );
+            if (authorizationUrl) {
+              const label = {
+                en: "Authorize Discord",
+                ru: "Авторизоваться в Discord",
+                az: "Discord-da avtorizasiya",
+              }[language];
+              await input.editReply({
+                content: instructions,
+                components: [
+                  new ActionRowBuilder<ButtonBuilder>().addComponents(
+                    new ButtonBuilder()
+                      .setStyle(ButtonStyle.Link)
+                      .setLabel(label)
+                      .setURL(authorizationUrl),
+                  ),
+                ],
+              });
+              expireReply(() => input.deleteReply(), discordOAuthLifetimeMs);
+            } else {
+              await input.editReply(
+                {
+                  en: "Discord authorization is temporarily unavailable. Try again later.",
+                  ru: "Авторизация Discord временно недоступна. Попробуйте позже.",
+                  az: "Discord avtorizasiyası müvəqqəti əlçatan deyil. Sonra yenidən cəhd edin.",
+                }[language],
+              );
+              expireReply(() => input.deleteReply(), errorNoticeMs);
+            }
           } catch (error) {
             if (!(error instanceof Rejection)) throw error;
             await input.editReply(wording(language, error.reason));
+            expireReply(() => input.deleteReply(), errorNoticeMs);
           }
         },
       });

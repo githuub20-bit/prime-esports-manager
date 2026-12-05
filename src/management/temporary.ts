@@ -309,10 +309,13 @@ export function createTemporaryRoles(
         (operation.kind === "extend" ? 1 : -1);
       const expiresAt = new Date(assignment.expiresAt.getTime() + difference);
       requireCondition(
-        expiresAt.getTime() > Date.now() &&
-          expiresAt.getTime() <=
-            assignment.startsAt.getTime() + temporaryMaximum * 1000,
-        "invalid",
+        expiresAt.getTime() > Date.now(),
+        "temporaryWouldExpire",
+      );
+      requireCondition(
+        expiresAt.getTime() <=
+          assignment.startsAt.getTime() + temporaryMaximum * 1000,
+        "temporaryTooLong",
       );
       const updated = await store.updateTemporary(
         guild.id,

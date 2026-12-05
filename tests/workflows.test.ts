@@ -14,7 +14,10 @@ import { ui, workflow } from "../src/localization/workflows.js";
 import { t } from "../src/localization/suite.js";
 import { panelLayout } from "../src/panel/presentation.js";
 import { createSessions } from "../src/panel/session.js";
-import { temporaryDuration } from "../src/panel/actions.js";
+import {
+  temporaryDuration,
+  validateTemporaryDuration,
+} from "../src/panel/actions.js";
 import { roleDetails } from "../src/panel/role-details.js";
 import type { ManagementStore } from "../src/management/store.js";
 
@@ -191,6 +194,10 @@ describe("manager workflow presentation", () => {
   });
 
   it.each([
+    ["60", "s", "60s"],
+    ["2592000", "s", "2592000s"],
+    ["2592001", "s", null],
+    ["59", "s", null],
     ["30", "m", "30m"],
     ["2", "h", "2h"],
     ["5", "d", "5d"],
@@ -202,6 +209,21 @@ describe("manager workflow presentation", () => {
     ["1.5", "h", null],
   ])("validates a whole duration %s%s", (amount, unit, expected) =>
     expect(temporaryDuration(amount!, unit!)).toBe(expected),
+  );
+
+  it.each(["en", "ru", "az"] as const)(
+    "provides specific temporary duration feedback in %s",
+    (language) => {
+      for (const [amount, unit, error] of [
+        ["5", "", "durationUnitRequired"],
+        ["1.5", "m", "durationWholeNumber"],
+        ["31", "d", "durationOutOfRange"],
+      ] as const) {
+        expect(validateTemporaryDuration(amount, unit)).toEqual({ error });
+        expect(ui(language, error)).toBeTruthy();
+      }
+      expect(ui(language, "durationHelp").length).toBeLessThanOrEqual(100);
+    },
   );
 
   it("disables protected or non-allowlisted roles without granting access to users lacking capability", async () => {

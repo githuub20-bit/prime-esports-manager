@@ -25,6 +25,7 @@ import { assignments, auditEvents, operations } from "../db/management.js";
 import { gatewayLogs } from "../db/suite.js";
 import type { ServiceStatus } from "../health.js";
 import { isLanguage, translate, type Language } from "../localization.js";
+import { errorNoticeMs, expireReply } from "../discord/cleanup.js";
 import { t } from "../localization/suite.js";
 import { ui } from "../localization/workflows.js";
 import {
@@ -76,7 +77,7 @@ import {
 } from "./session.js";
 import {
   durationUnits,
-  temporaryDuration,
+  validateTemporaryDuration,
   assignmentActions,
   assignedRoleActions,
   channelActions,
@@ -823,6 +824,7 @@ export function createManagerPanel(
       required = true,
       value?: string,
       paragraph = false,
+      description?: string,
     ) => {
       const input = new TextInputBuilder()
         .setCustomId(id)
@@ -830,11 +832,11 @@ export function createManagerPanel(
         .setMaxLength(max)
         .setRequired(required);
       if (value) input.setValue(value);
-      builder.addLabelComponents(
-        new LabelBuilder()
-          .setLabel(title.slice(0, 45))
-          .setTextInputComponent(input),
-      );
+      const label = new LabelBuilder()
+        .setLabel(title.slice(0, 45))
+        .setTextInputComponent(input);
+      if (description) label.setDescription(description);
+      builder.addLabelComponents(label);
     };
     if (kind === "copy") {
       builder.setTitle(t(language, "editCopy"));
@@ -889,7 +891,15 @@ export function createManagerPanel(
       builder.setTitle(mutationLabel(language, kind));
       field("reason", wording(language, "reason"), 400, true, undefined, true);
       if (kind === "temp" || kind === "extend" || kind === "shorten") {
-        field("duration", ui(language, "amountDuration"), 6);
+        field(
+          "duration",
+          ui(language, "amountDuration"),
+          7,
+          true,
+          undefined,
+          false,
+          ui(language, "durationHelp"),
+        );
         builder.addLabelComponents(
           new LabelBuilder()
             .setLabel(ui(language, "unit"))
@@ -898,6 +908,7 @@ export function createManagerPanel(
                 Object.entries(durationUnits).map(([value, name]) => ({
                   label: ui(language, name),
                   value,
+                  default: value === "m",
                 })),
               ),
             ),
@@ -1021,11 +1032,27 @@ export function createManagerPanel(
     interaction: PanelInput | ChatInputCommandInteraction,
     content: string,
   ) {
-    if (interaction.isMessageComponent() && interaction.deferred)
-      await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
-    else if (interaction.deferred || interaction.replied)
-      await interaction.editReply({ content });
-    else await interaction.reply({ content, flags: MessageFlags.Ephemeral });
+    const updatesPanel =
+      interaction.isMessageComponent() ||
+      (interaction.isModalSubmit() &&
+        interaction.customId.split(":")[2] === "submit-logging" &&
+        interaction.isFromMessage());
+    if (updatesPanel && interaction.deferred) {
+      const message = await interaction.followUp({
+        content,
+        flags: MessageFlags.Ephemeral,
+      });
+      if (message)
+        expireReply(
+          () => interaction.webhook.deleteMessage(message.id),
+          errorNoticeMs,
+        );
+    } else {
+      if (interaction.deferred || interaction.replied)
+        await interaction.editReply({ content });
+      else await interaction.reply({ content, flags: MessageFlags.Ephemeral });
+      expireReply(() => interaction.deleteReply(), errorNoticeMs);
+    }
   }
 
   return {
@@ -1149,15 +1176,21 @@ export function createManagerPanel(
             const target =
               draft.kind === "unban" ? value("user") : draft.target;
             const withUnit = ["temp", "extend", "shorten"].includes(draft.kind);
-            const unit = withUnit
-              ? interaction.fields.getStringSelectValues("unit")[0]
-              : undefined;
-            const duration = withUnit
-              ? temporaryDuration(value("duration"), unit ?? "")
-              : undefined;
-            if (withUnit && !duration) {
-              await notice(interaction, ui(language, "badDuration"));
-              return;
+            let duration: string | undefined;
+            if (withUnit) {
+              const unit =
+                interaction.fields.fields?.has("unit") === false
+                  ? undefined
+                  : interaction.fields.getStringSelectValues("unit")?.[0];
+              const result = validateTemporaryDuration(
+                value("duration"),
+                unit ?? "",
+              );
+              if ("error" in result) {
+                await notice(interaction, ui(language, result.error));
+                return;
+              }
+              duration = result.value;
             }
             const input: MutationInput = {
               reason: value("reason"),

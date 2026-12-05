@@ -116,15 +116,31 @@ export const workflow = {
   ],
   unit: ["Duration unit", "Единица срока", "Müddət vahidi"],
   amountDuration: ["Duration amount", "Число единиц", "Müddətin miqdarı"],
+  seconds: ["Seconds", "Секунды", "Saniyə"],
+  durationHelp: [
+    "Enter a whole number, such as 5 with Minutes. Allowed range is 60 seconds to 30 days.",
+    "Введите целое число, например 5, и выберите «Минуты». Допустимый срок — от 60 секунд до 30 дней.",
+    "Tam ədəd daxil edin, məsələn, 5 və «Dəqiqə». İcazə verilən müddət 60 saniyədən 30 günədəkdir.",
+  ],
+  durationUnitRequired: [
+    "Choose a duration unit.",
+    "Выберите единицу времени.",
+    "Vaxt vahidini seçin.",
+  ],
+  durationWholeNumber: [
+    "Enter a positive whole number without a unit, for example 5.",
+    "Введите положительное целое число без единиц, например 5.",
+    "Vahidsiz müsbət tam ədəd daxil edin, məsələn, 5.",
+  ],
+  durationOutOfRange: [
+    "Choose a duration from 60 seconds to 30 days.",
+    "Укажите срок от 60 секунд до 30 дней.",
+    "60 saniyədən 30 günədək müddət seçin.",
+  ],
   minutes: ["Minutes", "Минуты", "Dəqiqələr"],
   hours: ["Hours", "Часы", "Saatlar"],
   days: ["Days", "Дни", "Günlər"],
   weeks: ["Weeks", "Недели", "Həftələr"],
-  badDuration: [
-    "Enter a positive whole duration within the allowed range.",
-    "Введите положительное целое число в допустимом диапазоне.",
-    "İcazə verilən aralıqda müsbət tam müddət daxil edin.",
-  ],
   testLog: ["Send test log", "Отправить тест журнала", "Sınaq jurnalı göndər"],
   testSent: [
     "Test log delivered",

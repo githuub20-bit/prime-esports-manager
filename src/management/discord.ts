@@ -17,6 +17,8 @@ export class Rejection extends Error {
       | "conflict"
       | "missing"
       | "confirmationInvalid"
+      | "temporaryWouldExpire"
+      | "temporaryTooLong"
       | "channelUnavailable"
       | "channelType"
       | "channelBotPermissions",

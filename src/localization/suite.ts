@@ -175,9 +175,9 @@ export const suite = {
     "İştirak etməzdən əvvəl server qaydalarını oxuyun.",
   ],
   defaultVerify: [
-    "Sign in using the official eSports website link above. Select Finish authorization to continue in Discord. Enter your game password only on the official site.",
-    "Войдите на официальный сайт eSports по ссылке выше. Нажмите «Завершить авторизацию», чтобы продолжить в Discord. Вводите пароль от игры только на официальном сайте.",
-    "Yuxarıdakı keçiddən rəsmi eSports saytına daxil olun. Discord-da davam etmək üçün «Avtorizasiyanı tamamla» düyməsini seçin. Oyun şifrənizi yalnız rəsmi saytda daxil edin.",
+    "Select **Finish authorization** to open a private link that confirms your Discord identity. Use the link above to visit the official eSports website separately.",
+    "Нажмите **Завершить авторизацию**, чтобы получить личную ссылку для подтверждения аккаунта Discord. Официальный сайт eSports можно открыть отдельно по ссылке выше.",
+    "**Avtorizasiyanı tamamla** düyməsi Discord hesabınızı təsdiqləmək üçün şəxsi keçid açır. Rəsmi eSports saytına yuxarıdakı keçiddən ayrıca daxil ola bilərsiniz.",
   ],
   publicAz: [
     "Azerbaijani public instructions",

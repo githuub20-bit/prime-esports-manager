@@ -40,6 +40,14 @@ async function main() {
     DISCORD_APPLICATION_ID: applicationId,
   } = config;
   const logger = createLogger(config.LOG_LEVEL);
+  if (config.PLAYER_DM_ACTIONS.length === 0)
+    logger.warn(
+      "Player DMs are disabled because PLAYER_DM_ACTIONS is empty or unset",
+    );
+  if (!config.DISCORD_OAUTH_REDIRECT_URI)
+    logger.warn(
+      "Discord OAuth2 is disabled because DISCORD_OAUTH_REDIRECT_URI is unset",
+    );
   const storage = createStorage(config.DATABASE_URL, (error) =>
     logger.error(errorDetails(error), "PostgreSQL connection error"),
   );

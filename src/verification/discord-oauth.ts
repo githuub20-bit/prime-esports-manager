@@ -4,7 +4,7 @@ import { isLoopbackHost } from "../db/pool.js";
 import { snowflakePattern } from "../management/discord.js";
 
 export const discordCallbackPath = "/verification/discord/callback";
-const lifetime = 5 * 60_000;
+export const discordOAuthLifetimeMs = 5 * 60_000;
 const officialSite = "https://esports.playprimetanki.com/";
 const hash = (value: string) =>
   createHash("sha256").update(value).digest("base64url");
@@ -65,7 +65,12 @@ export function createDiscordOAuth(
   // Single-process test sessions expire on restart. No game proof is stored here.
   const sessions = new Map<
     string,
-    { userId: string; verifier: string; expires: number }
+    {
+      userId: string;
+      verifier: string;
+      expires: number;
+      onClose?: (() => Promise<unknown>) | undefined;
+    }
   >();
   const byUser = new Map<string, string>();
 
@@ -73,6 +78,10 @@ export function createDiscordOAuth(
     const session = sessions.get(key);
     if (session) byUser.delete(session.userId);
     sessions.delete(key);
+    if (session?.onClose)
+      void Promise.resolve()
+        .then(session.onClose)
+        .catch(() => {});
     return session;
   }
 
@@ -145,7 +154,11 @@ export function createDiscordOAuth(
 
   return {
     callback,
-    begin(requestGuildId: string, userId: string) {
+    begin(
+      requestGuildId: string,
+      userId: string,
+      onClose?: () => Promise<unknown>,
+    ) {
       if (requestGuildId !== guildId || !snowflakePattern.test(userId)) return;
       for (const [key, session] of sessions)
         if (session.expires <= now()) remove(key);
@@ -155,7 +168,12 @@ export function createDiscordOAuth(
       const state = randomBytes(32).toString("base64url");
       const verifier = randomBytes(32).toString("base64url");
       const key = hash(state);
-      sessions.set(key, { userId, verifier, expires: now() + lifetime });
+      sessions.set(key, {
+        userId,
+        verifier,
+        expires: now() + discordOAuthLifetimeMs,
+        onClose,
+      });
       byUser.set(userId, key);
       const url = new URL("https://discord.com/oauth2/authorize");
       url.search = new URLSearchParams({

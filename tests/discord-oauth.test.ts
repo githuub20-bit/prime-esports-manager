@@ -50,7 +50,8 @@ describe("Discord identity callback", () => {
     const address = server.address();
     if (!address || typeof address === "string")
       throw new Error("Missing fixture address");
-    const url = new URL(oauth.begin(guild, user)!);
+    const closeAuthorization = vi.fn().mockResolvedValue(undefined);
+    const url = new URL(oauth.begin(guild, user, closeAuthorization)!);
     const result = new URLSearchParams({
       state: url.searchParams.get("state")!,
       code: "fixture-code",
@@ -65,6 +66,7 @@ describe("Discord identity callback", () => {
       result,
       callback,
       transport,
+      closeAuthorization,
       expire: () => {
         time = 5 * 60_000;
       },
@@ -72,7 +74,7 @@ describe("Discord identity callback", () => {
   }
 
   it("exchanges using identify and S256, confirms the initiating account, and consumes state once", async () => {
-    const { url, callback, transport } = await setup();
+    const { url, callback, transport, closeAuthorization } = await setup();
     expect(url.searchParams.get("scope")).toBe("identify");
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
     const response = await callback();
@@ -85,6 +87,7 @@ describe("Discord identity callback", () => {
     expect(body.has("client_secret")).toBe(false);
     expect((await callback()).status).toBe(400);
     expect(transport).toHaveBeenCalledTimes(2);
+    expect(closeAuthorization).toHaveBeenCalledTimes(1);
   });
 
   it("rejects a different Discord identity", async () => {

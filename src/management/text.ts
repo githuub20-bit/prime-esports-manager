@@ -14,6 +14,14 @@ export const phrases = {
     "Check the selected entities, reason and duration.",
     "Проверьте выбранные объекты, причину и срок.",
   ],
+  temporaryWouldExpire: [
+    "That reduction would end the assignment now. Use Cancel assignment to end it early.",
+    "После сокращения срок уже истечёт. Для досрочного завершения отмените назначение.",
+  ],
+  temporaryTooLong: [
+    "The assignment cannot exceed 30 days from its start.",
+    "Назначение не может действовать дольше 30 дней с момента выдачи.",
+  ],
   channelUnavailable: [
     "The channel was deleted, belongs to another server, or is not visible to you or the bot.",
     "Канал удалён, принадлежит другому серверу или недоступен вам либо боту.",

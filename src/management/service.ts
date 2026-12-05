@@ -40,6 +40,11 @@ import { errorDetails } from "../logger.js";
 import type { Language } from "../localization.js";
 import { createAudit, categories } from "./audit.js";
 import {
+  actionNoticeMs,
+  errorNoticeMs,
+  expireReply,
+} from "../discord/cleanup.js";
+import {
   createNotifications,
   type NotificationOptions,
 } from "./notifications.js";
@@ -207,6 +212,7 @@ export function createManagement(
           components: [],
           embeds: [],
         });
+        expireReply(() => interaction.deleteReply(), errorNoticeMs);
         return;
       }
       if (error.reason === "denied" || error.reason === "confirmationInvalid") {
@@ -251,6 +257,7 @@ export function createManagement(
       if (interaction.deferred || interaction.replied)
         await interaction.editReply({ embeds: [], content, components: [] });
       else await interaction.reply({ content, flags: MessageFlags.Ephemeral });
+      expireReply(() => interaction.deleteReply(), errorNoticeMs);
     }
   }
 
@@ -733,9 +740,9 @@ export function createManagement(
             ...(operation.caseNumber
               ? { caseNumber: String(operation.caseNumber) }
               : {}),
+            ...(data.roleId ? { roleId: data.roleId } : {}),
             ...(roleId
               ? {
-                  roleId,
                   heldBefore: operation.kind === "remove",
                   heldAfter: operation.kind !== "remove",
                 }
@@ -872,6 +879,7 @@ export function createManagement(
         (outcome.data.relatedId ? "\n" + outcome.data.relatedId : ""),
       allowedMentions: { parse: [] },
     });
+    expireReply(() => interaction.deleteReply(), actionNoticeMs);
   }
 
   return {
@@ -1183,6 +1191,7 @@ export function createManagement(
           components: [],
           allowedMentions: { parse: [] },
         });
+        expireReply(() => interaction.deleteReply(), actionNoticeMs);
       });
     },
     async command(

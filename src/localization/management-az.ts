@@ -3,6 +3,10 @@ export const managementAz = {
   conflict:
     "Bu əməliyyat mövcud əməliyyatla və ya rol təyinatı ilə ziddiyyət təşkil edir.",
   invalid: "Seçilən məlumatları, səbəbi və müddəti yoxlayın.",
+  temporaryWouldExpire:
+    "Bu qısaltma təyinatı dərhal bitirər. Vaxtından əvvəl bitirmək üçün təyinatı ləğv edin.",
+  temporaryTooLong:
+    "Təyinat başlanğıcından etibarən 30 gündən çox davam edə bilməz.",
   channelUnavailable:
     "Kanal silinib, başqa serverə aiddir və ya sizə yaxud bota görünmür.",
   channelType: "Mətn və ya elan kanalı seçin.",
