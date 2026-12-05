@@ -3,14 +3,12 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-  ChannelSelectMenuBuilder,
   LabelBuilder,
   ModalBuilder,
   StringSelectMenuBuilder,
   TextInputBuilder,
   TextInputStyle,
   type ButtonInteraction,
-  type ChannelSelectMenuInteraction,
   type Guild,
   type ModalSubmitInteraction,
   type StringSelectMenuInteraction,
@@ -29,14 +27,11 @@ import {
 } from "./copy.js";
 import {
   createAnnouncements,
+  announcementStorageIssue,
   historyPageSize,
   type Publication,
 } from "./service.js";
-import {
-  destinationChannelTypes,
-  requireCondition,
-  snowflakePattern,
-} from "../management/discord.js";
+import { requireCondition, snowflakePattern } from "../management/discord.js";
 import type { Capability } from "../management/policy.js";
 import type { Language } from "../localization.js";
 import { languageIndex, t } from "../localization/suite.js";
@@ -45,10 +40,7 @@ import { customId, type PanelSession } from "../panel/session.js";
 
 type CopyKey = Parameters<typeof announcementCopy>[1];
 type Input =
-  | ButtonInteraction
-  | StringSelectMenuInteraction
-  | ModalSubmitInteraction
-  | ChannelSelectMenuInteraction;
+  ButtonInteraction | StringSelectMenuInteraction | ModalSubmitInteraction;
 type Section =
   "send" | "embed" | "edit" | "delete" | "history" | "templates" | "settings";
 type Form =
@@ -64,7 +56,18 @@ type Form =
   | "log"
   | "save"
   | "duplicate";
-type Option = { label: string; value: string };
+type Option = { label: string; value: string; default?: boolean };
+export class AnnouncementPanelError extends Error {
+  constructor(readonly copyKey: CopyKey) {
+    super(copyKey);
+  }
+}
+
+export function opensAnnouncementForm(value: string | undefined) {
+  return (
+    !!value && !["preview", "discard", "prev", "next", "remove"].includes(value)
+  );
+}
 const sections: Record<Section, Capability> = {
   send: "announcement.publish",
   embed: "announcement.embed",
@@ -139,13 +142,15 @@ export function announcementPanel(
         .setCustomId(customId(session, "ann-" + id))
         .setLabel(l(key))
         .setStyle(style);
-    const select = (id: string, options: Option[]) => {
+    const select = (id: string, options: Option[], placeholder?: string) => {
+      const menu = new StringSelectMenuBuilder().setCustomId(
+        customId(session, "ann-" + id),
+      );
+      if (placeholder) menu.setPlaceholder(placeholder);
       if (options.length)
         components.push(
           new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-            new StringSelectMenuBuilder()
-              .setCustomId(customId(session, "ann-" + id))
-              .addOptions(options),
+            menu.addOptions(options),
           ),
         );
     };
@@ -286,11 +291,17 @@ export function announcementPanel(
         ),
       ]);
     } else if (allowedSection === "settings") {
-      forms.push("allowlist", "log");
-      const channels = await service.channels(guild.id);
-      embed.setDescription(
-        channels.map((id) => "<#" + id + ">").join(" · ") || l("noRows"),
-      );
+      try {
+        const channels = await service.channels(guild.id);
+        forms.push("allowlist", "log");
+        embed.setDescription(
+          channels.map((id) => "<#" + id + ">").join(" · ") || l("noChannels"),
+        );
+      } catch (error) {
+        const issue = announcementStorageIssue(error);
+        if (!issue) throw error;
+        embed.setDescription(l(issue));
+      }
     } else if (allowedSection === "templates") {
       const rows = await service.templates(guild.id, a.page);
       select("template", [
@@ -329,16 +340,34 @@ export function announcementPanel(
       if (a.channelId)
         embed.setDescription("<#" + a.channelId + ">\n" + l("draft"));
       if (allowedSection !== "edit") {
-        const channel = new ChannelSelectMenuBuilder()
-          .setCustomId(customId(session, "ann-channel"))
-          .setPlaceholder(l("channel"))
-          .addChannelTypes(...destinationChannelTypes);
-        if (a.channelId) channel.setDefaultChannels(a.channelId);
-        components.push(
-          new ActionRowBuilder<ChannelSelectMenuBuilder>().addComponents(
-            channel,
-          ),
-        );
+        try {
+          const { configured, available } = await service.destinations(
+            guild,
+            session.owner,
+          );
+          select(
+            "channel",
+            available.map(({ id, name }) => ({
+              label: "#" + name.slice(0, 99),
+              value: id,
+              default: id === a.channelId,
+            })),
+            l("channel"),
+          );
+          if (!available.length) {
+            embed.setDescription(
+              l(configured.length ? "noAccessibleChannels" : "noChannels"),
+            );
+            if (allowed(sections.settings))
+              buttons(button("settings", "settings"));
+          }
+        } catch (error) {
+          const issue = announcementStorageIssue(error);
+          if (!issue) throw error;
+          embed.setDescription(l(issue));
+          if (allowed(sections.settings))
+            buttons(button("settings", "settings"));
+        }
       }
       if (allowedSection === "edit") forms.push("find");
     }
@@ -392,7 +421,11 @@ export function announcementPanel(
       ? interaction.values[0]
       : undefined;
     const draft = a.draft;
-    if (action === "ann-menu") {
+    if (action === "ann-settings" && interaction.isButton()) {
+      requireCondition(allowed(sections.settings));
+      a.section = "settings";
+      delete a.preview;
+    } else if (action === "ann-menu") {
       requireCondition(
         chosen &&
           Object.hasOwn(sections, chosen) &&
@@ -418,8 +451,13 @@ export function announcementPanel(
     } else {
       const section = a.section;
       requireCondition(section && allowed(sections[section]));
-      if (action === "ann-channel" && chosen) {
-        requireCondition((await service.channels(guild.id)).includes(chosen));
+      if (
+        action === "ann-channel" &&
+        chosen &&
+        interaction.isStringSelectMenu()
+      ) {
+        requireCondition(section === "send" || section === "embed");
+        await service.selectDestination(guild, session.owner, chosen);
         a.channelId = chosen;
       } else if (action === "ann-template" && chosen) {
         requireCondition(section === "templates");
@@ -497,6 +535,8 @@ export function announcementPanel(
           return "update";
         }
         if (chosen === "preview") {
+          if (!a.channelId)
+            throw new AnnouncementPanelError("chooseDestination");
           requireCondition(
             draft && a.channelId && validateDraft(draft),
             "invalid",
@@ -744,7 +784,6 @@ export function announcementPanel(
           "confirmationInvalid",
         );
         const key = a.preview;
-        delete a.preview;
         await service.execute(guild, session.owner, {
           key,
           channelId: a.channelId,
@@ -758,6 +797,7 @@ export function announcementPanel(
                 : "send",
           existing: a.existing,
         });
+        delete a.preview;
         delete a.draft;
         delete a.existing;
         delete a.section;

@@ -22,6 +22,31 @@ const copy = {
   history: ["Message History", "История публикаций", "Paylaşım tarixçəsi"],
   templates: ["Saved Templates", "Сохранённые шаблоны", "Saxlanmış şablonlar"],
   settings: ["Announcement Settings", "Настройки объявлений", "Elan ayarları"],
+  noChannels: [
+    "No publication channels are configured. Ask a server administrator to configure the announcement allowlist.",
+    "Каналы для публикаций не настроены. Попросите администратора сервера настроить список разрешённых каналов.",
+    "Paylaşım kanalları təyin edilməyib. Server administratorundan icazəli kanal siyahısını tənzimləməsini xahiş edin.",
+  ],
+  noAccessibleChannels: [
+    "No configured channel is accessible to you and the bot. Check channel visibility and the bot’s posting permissions.",
+    "Ни один настроенный канал не доступен вам и боту. Проверьте видимость каналов и права бота на публикацию.",
+    "Təyin edilmiş kanalların heç biri sizə və bota əlçatan deyil. Kanal görünürlüğünü və botun paylaşım icazələrini yoxlayın.",
+  ],
+  migrationRequired: [
+    "Announcement storage is missing. Ask the deployment owner to apply the announcement database migration.",
+    "Хранилище объявлений отсутствует. Попросите владельца развёртывания применить миграцию базы данных для объявлений.",
+    "Elan yaddaşı mövcud deyil. Yerləşdirmə sahibindən elanlar üçün verilənlər bazası miqrasiyasını tətbiq etməsini xahiş edin.",
+  ],
+  storagePermissions: [
+    "The bot cannot access announcement storage. Ask the deployment owner to apply the announcement database grants.",
+    "У бота нет доступа к хранилищу объявлений. Попросите владельца развёртывания выдать права доступа к таблицам объявлений.",
+    "Botun elan yaddaşına girişi yoxdur. Yerləşdirmə sahibindən elan cədvəlləri üçün verilənlər bazası icazələrini tətbiq etməsini xahiş edin.",
+  ],
+  chooseDestination: [
+    "Select a publication channel before previewing the draft.",
+    "Выберите канал публикации перед предварительным просмотром.",
+    "Qaralamaya baxmazdan əvvəl paylaşım kanalı seçin.",
+  ],
   content: ["Message text", "Текст сообщения", "Mesaj mətni"],
   body: [
     "Title, description and color",

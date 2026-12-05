@@ -15,7 +15,9 @@ import { logDestinations } from "../db/management.js";
 import {
   authorizeStaff,
   destinationChannel,
+  destinationChannelTypes,
   requireCondition,
+  selectedMember,
   selectedTextChannel,
 } from "../management/discord.js";
 import type { Capability } from "../management/policy.js";
@@ -30,6 +32,15 @@ import {
 
 export type Publication = typeof messages.$inferSelect;
 export const historyPageSize = 8;
+
+export function announcementStorageIssue(error: unknown) {
+  for (let cause = error, depth = 0; depth < 5; depth++) {
+    if (!cause || typeof cause !== "object") break;
+    if ("code" in cause && cause.code === "42P01") return "migrationRequired";
+    if ("code" in cause && cause.code === "42501") return "storagePermissions";
+    cause = "cause" in cause ? cause.cause : undefined;
+  }
+}
 
 export function createAnnouncements(
   store: ManagementStore,
@@ -126,6 +137,35 @@ export function createAnnouncements(
 
   return {
     channels,
+    async destinations(guild: Guild, actorId: string) {
+      const configured = await channels(guild.id);
+      if (!configured.length) return { configured, available: [] };
+      const [actor, bot, guildChannels] = await Promise.all([
+        selectedMember(guild, actorId),
+        selectedMember(guild, guild.client.user.id),
+        guild.channels.fetch(),
+      ]);
+      const available = configured.flatMap((id) => {
+        const channel = guildChannels.get(id);
+        return channel &&
+          (channel.type === destinationChannelTypes[0] ||
+            channel.type === destinationChannelTypes[1]) &&
+          channel.permissionsFor(actor).has(P.ViewChannel) &&
+          channel
+            .permissionsFor(bot)
+            .has([P.ViewChannel, P.SendMessages, P.EmbedLinks])
+          ? [{ id, name: channel.name }]
+          : [];
+      });
+      return { configured, available };
+    },
+    async selectDestination(guild: Guild, actorId: string, id: string) {
+      requireCondition(
+        (await channels(guild.id)).includes(id),
+        "channelUnavailable",
+      );
+      await destinationChannel(guild, await selectedMember(guild, actorId), id);
+    },
     async history(
       guild: Guild,
       actorId: string,

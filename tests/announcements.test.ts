@@ -20,7 +20,10 @@ import {
   validateDraft,
   type AnnouncementDraft,
 } from "../src/announcements/draft.js";
-import { createAnnouncements } from "../src/announcements/service.js";
+import {
+  announcementStorageIssue,
+  createAnnouncements,
+} from "../src/announcements/service.js";
 import {
   announcementCopy,
   defaultTemplateNames,
@@ -150,6 +153,7 @@ describe("announcements with the migrated database", () => {
     const fetchMessage = vi.fn(async () => discordMessage);
     const channel = {
       id: channelId,
+      name: "test-announcements",
       guildId,
       type: ChannelType.GuildText,
       permissionsFor: () => ({ has: () => true }),
@@ -488,5 +492,131 @@ describe("announcements with the migrated database", () => {
     expect(session.announcement.preview).toBeUndefined();
     expect(session.announcement.draft?.title).toBe("Finals");
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it.each(["en", "ru", "az"] as const)(
+    "configures a destination, composes, previews and publishes text and embeds in %s",
+    async (language) => {
+      const { guild, send } = fixture();
+      await service.setChannels(guild, ownerId, []);
+      const panel = announcementPanel(service);
+      const session = createSessions().open(guildId, ownerId);
+      session.view = "announcements";
+      const render = () =>
+        panel.render(
+          guild,
+          session,
+          language,
+          () => true,
+          panelLayout(
+            language,
+            session,
+            new EmbedBuilder().setTitle("Announcements"),
+            false,
+            false,
+            true,
+          ),
+        );
+      const handle = (action: string, input = {}) =>
+        panel.handle(
+          {
+            isAnySelectMenu: () => false,
+            isStringSelectMenu: () => false,
+            isModalSubmit: () => false,
+            isButton: () => false,
+            ...input,
+          } as never,
+          guild,
+          session,
+          language,
+          () => true,
+          action,
+          String(session.revision),
+        );
+      const select = (action: string, value: string, input = {}) =>
+        handle(action, {
+          isAnySelectMenu: () => true,
+          isStringSelectMenu: () => true,
+          values: [value],
+          ...input,
+        });
+      const submit = (form: string, values: Record<string, string>) =>
+        handle("ann-submit-" + form, {
+          isModalSubmit: () => true,
+          fields: { getTextInputValue: (id: string) => values[id] ?? "" },
+        });
+      const sections = async () =>
+        (await render()).components.flatMap((row) => row.toJSON().components);
+
+      await select("ann-menu", "send");
+      expect((await render()).embeds[0]?.toJSON().description).toBe(
+        announcementCopy(language, "noChannels"),
+      );
+      expect(await sections()).toContainEqual(
+        expect.objectContaining({
+          custom_id: expect.stringContaining(":ann-settings:"),
+        }),
+      );
+      await expect(select("ann-form", "preview")).rejects.toThrow(
+        "chooseDestination",
+      );
+      await handle("ann-settings", { isButton: () => true });
+      const showModal = vi.fn(
+        async (modal: { toJSON: () => { components: unknown[] } }) => {
+          expect(modal.toJSON().components.length).toBeGreaterThan(0);
+          expect(modal.toJSON().components.length).toBeLessThanOrEqual(5);
+        },
+      );
+      await select("ann-form", "allowlist", { showModal });
+      await submit("allowlist", { value: channelId });
+      for (const [index, section] of ["send", "embed"].entries()) {
+        await select("ann-menu", section);
+        expect(await sections()).toContainEqual(
+          expect.objectContaining({
+            custom_id: expect.stringContaining(":ann-channel:"),
+            options: [expect.objectContaining({ value: channelId })],
+          }),
+        );
+        await expect(select("ann-channel", anotherChannel)).rejects.toThrow(
+          "channelUnavailable",
+        );
+        await select("ann-channel", channelId);
+        const form = section === "send" ? "content" : "body";
+        await select("ann-form", form, { showModal });
+        await submit(form, {
+          content: plain.content,
+          title: "Finals",
+          color: "gold",
+        });
+        await select("ann-form", "preview");
+        expect((await render()).components.length).toBeLessThanOrEqual(5);
+        send.mockResolvedValueOnce({
+          id: (
+            BigInt(messageId) +
+            BigInt(100 + ["en", "ru", "az"].indexOf(language) * 2 + index)
+          ).toString(),
+          createdAt: new Date(),
+        });
+        await expect(
+          handle("ann-confirm", { isButton: () => true }),
+        ).resolves.toBe("success");
+      }
+      expect(showModal).toHaveBeenCalledTimes(3);
+      expect(send).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("recognizes PostgreSQL deployment errors wrapped by Drizzle", () => {
+    expect(
+      announcementStorageIssue(
+        new Error("query failed", { cause: { code: "42P01" } }),
+      ),
+    ).toBe("migrationRequired");
+    expect(
+      announcementStorageIssue(
+        new Error("query failed", { cause: { code: "42501" } }),
+      ),
+    ).toBe("storagePermissions");
+    expect(announcementStorageIssue(new Error("other"))).toBeUndefined();
   });
 });

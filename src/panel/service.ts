@@ -30,8 +30,15 @@ import {
   errorNoticeMs,
   expireReply,
 } from "../discord/cleanup.js";
-import { announcementPanel } from "../announcements/panel.js";
-import { createAnnouncements } from "../announcements/service.js";
+import {
+  AnnouncementPanelError,
+  announcementPanel,
+  opensAnnouncementForm,
+} from "../announcements/panel.js";
+import {
+  announcementStorageIssue,
+  createAnnouncements,
+} from "../announcements/service.js";
 import { announcementCopy } from "../announcements/copy.js";
 import { announcementCapabilities } from "../management/policy.js";
 import { t } from "../localization/suite.js";
@@ -1127,7 +1134,9 @@ export function createManagerPanel(
         const direct =
           (interaction.isButton() && action.startsWith("form-")) ||
           (interaction.isStringSelectMenu() &&
-            ["choose-form", "ann-form"].includes(action));
+            (action === "choose-form" ||
+              (action === "ann-form" &&
+                opensAnnouncementForm(interaction.values[0]))));
         const { guild, actor, allowed } = await principal(interaction, direct);
         requireCondition(viewAllowed(session.view, allowed));
         if (action.startsWith("ann-")) {
@@ -1135,8 +1144,7 @@ export function createManagerPanel(
             session.view === "announcements" &&
               (interaction.isButton() ||
                 interaction.isModalSubmit() ||
-                interaction.isStringSelectMenu() ||
-                interaction.isChannelSelectMenu()),
+                interaction.isStringSelectMenu()),
           );
           const outcome = await announcements.handle(
             interaction,
@@ -1148,27 +1156,37 @@ export function createManagerPanel(
             token,
           );
           if (outcome === "modal") return;
-          session.revision++;
-          const payload = Object.assign(
-            { content: null },
-            await build(
-              guild,
-              language,
-              session,
-              allowed,
-              actor as GuildMember,
-            ),
-          );
-          if (interaction.deferred || interaction.replied)
-            await interaction.editReply(payload);
-          else if (!interaction.isModalSubmit() || interaction.isFromMessage())
-            await interaction.update(payload);
-          else
-            await interaction.reply({
-              ...payload,
-              content: payload.content ?? "",
-              flags: MessageFlags.Ephemeral,
-            });
+          const previousRevision = session.revision++;
+          try {
+            const payload = Object.assign(
+              { content: null },
+              await build(
+                guild,
+                language,
+                session,
+                allowed,
+                actor as GuildMember,
+              ),
+            );
+            if (interaction.deferred || interaction.replied)
+              await interaction.editReply(payload);
+            else if (
+              !interaction.isModalSubmit() ||
+              interaction.isFromMessage()
+            )
+              await interaction.update(payload);
+            else
+              await interaction.reply({
+                ...payload,
+                content: payload.content ?? "",
+                flags: MessageFlags.Ephemeral,
+              });
+          } catch (error) {
+            // A failed update leaves the old controls visible. Keep their revision
+            // usable without undoing a completed database or Discord mutation.
+            session.revision = previousRevision;
+            throw error;
+          }
           if (outcome === "success") {
             const message = await interaction.followUp({
               content: announcementCopy(language, "done"),
@@ -1751,6 +1769,20 @@ export function createManagerPanel(
         );
         await interaction.editReply({ ...payload, content: feedback ?? null });
       } catch (error) {
+        if (action.startsWith("ann-")) {
+          const issue = announcementStorageIssue(error);
+          if (issue || error instanceof AnnouncementPanelError) {
+            if (issue)
+              logger.warn(
+                { issue, action, interactionId: interaction.id },
+                "Announcement storage unavailable",
+              );
+            const key =
+              error instanceof AnnouncementPanelError ? error.copyKey : issue!;
+            await notice(interaction, announcementCopy(language, key));
+            return;
+          }
+        }
         if (!(error instanceof Rejection)) throw error;
         if (error.reason === "denied" && interaction.guild) {
           await logging.enqueue(interaction.guild.id, {

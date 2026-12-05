@@ -1,4 +1,5 @@
 import { Rejection } from "../management/discord.js";
+import { opensAnnouncementForm } from "../announcements/panel.js";
 import {
   isPanelComponent,
   isPanelForm,
@@ -177,21 +178,20 @@ export function createInteractionRouter(deps: Dependencies) {
         interaction.isModalSubmit()) &&
       isPanelComponent(interaction.customId)
     ) {
+      const action = interaction.customId.split(":")[2] ?? "";
       const direct =
         (interaction.isButton() && isPanelForm(interaction.customId)) ||
         (interaction.isStringSelectMenu() &&
-          ["choose-form", "ann-form"].includes(
-            interaction.customId.split(":")[2] ?? "",
-          ));
+          (action === "choose-form" ||
+            (action === "ann-form" &&
+              opensAnnouncementForm(interaction.values[0]))));
       await dispatch(interaction, {
         access: "member",
         direct,
         updateMessage:
           !direct &&
           (!interaction.isModalSubmit() ||
-            /^(submit-logging$|ann-submit-)/.test(
-              interaction.customId.split(":")[2] ?? "",
-            )),
+            /^(submit-logging$|ann-submit-)/.test(action)),
         run: (input, { language }) => panel.interact(input, language),
       });
       return;
