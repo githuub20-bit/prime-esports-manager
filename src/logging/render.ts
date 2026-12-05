@@ -160,6 +160,18 @@ export async function renderLog(
     if (!state) return "";
     const lines = await Promise.all(
       Object.entries(state).map(async ([key, value]) => {
+        if (
+          event.action.startsWith("announcement.") &&
+          typeof value === "string"
+        ) {
+          if (key === "messageId" && snowflakePattern.test(value))
+            return [ui(language, "message"), value];
+          if (key === "capability" && /^announcement\.[a-z]+$/.test(value))
+            return [
+              wording(language, "staff"),
+              value + (state.allowed ? " ✓" : " ×"),
+            ];
+        }
         if ((key === "roles" || key === "roleId") && typeof value === "string")
           return [wording(language, "role"), await roleValue(value)];
         if (
@@ -322,20 +334,23 @@ export async function renderLog(
     "roleDelete",
     "configuration.roles",
     "configuration.staff",
+    "announcement.permissions",
   ].includes(event.action);
-  const channelTarget = [
-    "channelCreate",
-    "channelUpdate",
-    "channelDelete",
-    "overwrite",
-    "slowmode",
-    "lock",
-    "unlock",
-    "purge",
-    "messageBulk",
-    "configuration.logs.set",
-    "configuration.test",
-  ].includes(event.action);
+  const channelTarget =
+    (event.action.startsWith("announcement.") && !roleTarget) ||
+    [
+      "channelCreate",
+      "channelUpdate",
+      "channelDelete",
+      "overwrite",
+      "slowmode",
+      "lock",
+      "unlock",
+      "purge",
+      "messageBulk",
+      "configuration.logs.set",
+      "configuration.test",
+    ].includes(event.action);
   const messageTarget =
     event.action === "messageDelete" || event.action === "messageEdit";
   const guildTarget =

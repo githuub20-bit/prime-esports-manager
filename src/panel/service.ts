@@ -25,7 +25,15 @@ import { assignments, auditEvents, operations } from "../db/management.js";
 import { gatewayLogs } from "../db/suite.js";
 import type { ServiceStatus } from "../health.js";
 import { isLanguage, translate, type Language } from "../localization.js";
-import { errorNoticeMs, expireReply } from "../discord/cleanup.js";
+import {
+  actionNoticeMs,
+  errorNoticeMs,
+  expireReply,
+} from "../discord/cleanup.js";
+import { announcementPanel } from "../announcements/panel.js";
+import { createAnnouncements } from "../announcements/service.js";
+import { announcementCopy } from "../announcements/copy.js";
+import { announcementCapabilities } from "../management/policy.js";
 import { t } from "../localization/suite.js";
 import { ui } from "../localization/workflows.js";
 import {
@@ -119,6 +127,9 @@ const viewPolicies: Partial<Record<PanelView, Capability[]>> = {
   logging: ["configure"],
   entrance: ["configure"],
   server: ["configure"],
+  announcements: [...announcementCapabilities].filter(
+    (cap) => cap !== "announcement.mentions",
+  ),
 };
 const actionCaps: Record<string, Capability> = {
   ...mutationCaps,
@@ -145,6 +156,7 @@ export function createManagerPanel(
 ) {
   const sessions = createSessions();
   const audit = createAudit(store, logger);
+  const announcements = announcementPanel(createAnnouncements(store, audit));
 
   async function principal(
     interaction: PanelInput | ChatInputCommandInteraction,
@@ -783,7 +795,7 @@ export function createManagerPanel(
       });
       selectedChannel = visible?.id;
     }
-    return panelLayout(
+    const layout = panelLayout(
       language,
       session,
       embed,
@@ -793,6 +805,9 @@ export function createManagerPanel(
       selectedChannel,
       details,
     );
+    return view === "announcements"
+      ? announcements.render(guild, session, language, allowed, layout)
+      : layout;
   }
 
   function modal(
@@ -1035,7 +1050,9 @@ export function createManagerPanel(
     const updatesPanel =
       interaction.isMessageComponent() ||
       (interaction.isModalSubmit() &&
-        interaction.customId.split(":")[2] === "submit-logging" &&
+        /^(submit-logging$|ann-submit-)/.test(
+          interaction.customId.split(":")[2] ?? "",
+        ) &&
         interaction.isFromMessage());
     if (updatesPanel && interaction.deferred) {
       const message = await interaction.followUp({
@@ -1109,9 +1126,62 @@ export function createManagerPanel(
       try {
         const direct =
           (interaction.isButton() && action.startsWith("form-")) ||
-          (interaction.isStringSelectMenu() && action === "choose-form");
+          (interaction.isStringSelectMenu() &&
+            ["choose-form", "ann-form"].includes(action));
         const { guild, actor, allowed } = await principal(interaction, direct);
         requireCondition(viewAllowed(session.view, allowed));
+        if (action.startsWith("ann-")) {
+          requireCondition(
+            session.view === "announcements" &&
+              (interaction.isButton() ||
+                interaction.isModalSubmit() ||
+                interaction.isStringSelectMenu() ||
+                interaction.isChannelSelectMenu()),
+          );
+          const outcome = await announcements.handle(
+            interaction,
+            guild,
+            session,
+            language,
+            allowed,
+            action,
+            token,
+          );
+          if (outcome === "modal") return;
+          session.revision++;
+          const payload = Object.assign(
+            { content: null },
+            await build(
+              guild,
+              language,
+              session,
+              allowed,
+              actor as GuildMember,
+            ),
+          );
+          if (interaction.deferred || interaction.replied)
+            await interaction.editReply(payload);
+          else if (!interaction.isModalSubmit() || interaction.isFromMessage())
+            await interaction.update(payload);
+          else
+            await interaction.reply({
+              ...payload,
+              content: payload.content ?? "",
+              flags: MessageFlags.Ephemeral,
+            });
+          if (outcome === "success") {
+            const message = await interaction.followUp({
+              content: announcementCopy(language, "done"),
+              flags: MessageFlags.Ephemeral,
+            });
+            if (message)
+              expireReply(
+                () => interaction.webhook.deleteMessage(message.id),
+                actionNoticeMs,
+              );
+          }
+          return;
+        }
         if (direct) {
           const kind = interaction.isStringSelectMenu()
             ? interaction.values[0]
@@ -1699,7 +1769,9 @@ export function createManagerPanel(
                   ? "moderationDenied"
                   : "missingAccess",
               )
-            : wording(language, error.reason),
+            : action.startsWith("ann-") && error.reason === "invalid"
+              ? announcementCopy(language, "invalid")
+              : wording(language, error.reason),
         );
       } finally {
         session.busy = false;

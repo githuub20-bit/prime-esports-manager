@@ -33,7 +33,14 @@ GRANT DELETE ON prime_manager.gateway_logs TO prime_bot;
 GRANT UPDATE (config) ON prime_manager.entrance_settings TO prime_bot;
 GRANT UPDATE (message_id, state, updated_at) ON prime_manager.entrance_messages TO prime_bot;
 
--- DELETE is limited to expirable passive logs. Case and audit records are preserved.
+GRANT SELECT, INSERT ON prime_manager.announcement_messages, prime_manager.announcement_settings TO prime_bot;
+GRANT UPDATE (message_id, draft, status, published_at, edited_at, editor_id, deleted_at, deleter_id, revision)
+  ON prime_manager.announcement_messages TO prime_bot;
+GRANT UPDATE (channels) ON prime_manager.announcement_settings TO prime_bot;
+GRANT SELECT, INSERT, DELETE ON prime_manager.announcement_templates TO prime_bot;
+GRANT UPDATE (name, draft, updated_at) ON prime_manager.announcement_templates TO prime_bot;
+
+-- DELETE is limited to expirable passive logs and saved templates.
 -- Case numbering uses the guild_settings row. UUIDs use gen_random_uuid().
 -- No sequence grants are required. Retain the existing language_preferences grants.
 COMMIT;

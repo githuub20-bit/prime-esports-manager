@@ -180,14 +180,18 @@ export function createInteractionRouter(deps: Dependencies) {
       const direct =
         (interaction.isButton() && isPanelForm(interaction.customId)) ||
         (interaction.isStringSelectMenu() &&
-          interaction.customId.split(":")[2] === "choose-form");
+          ["choose-form", "ann-form"].includes(
+            interaction.customId.split(":")[2] ?? "",
+          ));
       await dispatch(interaction, {
         access: "member",
         direct,
         updateMessage:
           !direct &&
           (!interaction.isModalSubmit() ||
-            interaction.customId.split(":")[2] === "submit-logging"),
+            /^(submit-logging$|ann-submit-)/.test(
+              interaction.customId.split(":")[2] ?? "",
+            )),
         run: (input, { language }) => panel.interact(input, language),
       });
       return;

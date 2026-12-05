@@ -446,6 +446,8 @@ export function createManagement(
         "invalid",
       );
     let message: string = wording(language, "done");
+    let announcementChange:
+      { capability: string; allowed: boolean } | undefined;
     if (group === "logs") {
       if (sub === "view") {
         const destinations = await store.db
@@ -550,6 +552,8 @@ export function createManagement(
             ],
             set: { allowed },
           });
+        if (capability.startsWith("announcement."))
+          announcementChange = { capability, allowed };
       }
     } else if (sub === "roles") {
       const assignable = interaction.options.getBoolean("assignable");
@@ -603,8 +607,11 @@ export function createManagement(
         {
           actorId: actor.id,
           targetId: selected?.id ?? guild.id,
-          category: "command-logs",
-          action: "configuration." + (group ? group + "." : "") + sub,
+          category: announcementChange ? "announcement-logs" : "command-logs",
+          action: announcementChange
+            ? "announcement.permissions"
+            : "configuration." + (group ? group + "." : "") + sub,
+          ...(announcementChange ? { state: announcementChange } : {}),
           outcome: "successful",
           correlationId: interaction.id,
         },

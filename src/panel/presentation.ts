@@ -17,6 +17,7 @@ import { channelFields, roleFields } from "../verification/entrance.js";
 import { channelActions, memberActions } from "./actions.js";
 import { categoryLabel } from "../logging/labels.js";
 import { logCategories } from "../logging/events.js";
+import { announcementCopy } from "../announcements/copy.js";
 import {
   customId,
   panelViews,
@@ -25,6 +26,7 @@ import {
 } from "./session.js";
 
 export function label(language: Language, view: PanelView) {
+  if (view === "announcements") return announcementCopy(language, "title");
   return view in suite
     ? t(language, view as keyof typeof suite)
     : wording(language, view as keyof typeof phrases);

@@ -1,5 +1,6 @@
 import type { PanelMutation } from "./actions.js";
 import { randomBytes } from "node:crypto";
+import type { AnnouncementSession } from "../announcements/panel.js";
 
 export const sessionPrefix = "prime-panel:";
 export const panelViews = [
@@ -16,6 +17,7 @@ export const panelViews = [
   "server",
   "language",
   "status",
+  "announcements",
 ] as const;
 export type PanelView = (typeof panelViews)[number];
 export interface MutationInput {
@@ -36,6 +38,7 @@ export type PendingAction = {
   review?: { action: PanelMutation; input: MutationInput };
 };
 export interface PanelSession {
+  announcement?: AnnouncementSession;
   id: string;
   guildId: string;
   owner: string;

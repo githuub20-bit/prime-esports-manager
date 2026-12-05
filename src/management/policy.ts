@@ -5,6 +5,16 @@ import {
 } from "discord.js";
 import { canChangeMemberRole } from "../authorization.js";
 
+export const announcementCapabilities = [
+  "announcement.history",
+  "announcement.publish",
+  "announcement.embed",
+  "announcement.edit",
+  "announcement.delete",
+  "announcement.templates",
+  "announcement.settings",
+  "announcement.mentions",
+] as const;
 export const capabilities = [
   "roles.read",
   "roles.write",
@@ -15,6 +25,7 @@ export const capabilities = [
   "moderation.channel",
   "audit.read",
   "configure",
+  ...announcementCapabilities,
 ] as const;
 export type Capability = (typeof capabilities)[number];
 export type Policy = { roleId: string; capability: string; allowed: boolean };

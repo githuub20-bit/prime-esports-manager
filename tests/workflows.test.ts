@@ -274,7 +274,7 @@ describe("manager workflow presentation", () => {
 
 describe("professional log rendering", () => {
   it.each(languages)(
-    "renders names, semantic state and readable metadata across all ten categories in %s",
+    "renders names, semantic state and readable metadata across all log categories in %s",
     async (language) => {
       const { guild } = guildFixture();
       const actions = [
@@ -288,6 +288,7 @@ describe("professional log rendering", () => {
         "command",
         "gatewayReady",
         "verificationTest",
+        "announcement.text",
       ];
       for (const [index, category] of logCategories.entries()) {
         const action = actions[index]!;

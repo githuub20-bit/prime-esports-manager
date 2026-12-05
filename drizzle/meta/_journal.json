@@ -29,6 +29,13 @@
       "when": 1796398372512,
       "tag": "0003_audit_delivery_retry",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796469181789,
+      "tag": "0004_announcements",
+      "breakpoints": true
     }
   ]
 }

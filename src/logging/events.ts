@@ -21,6 +21,7 @@ export const logCategories = [
   "command-logs",
   "system-logs",
   "verification-logs",
+  "announcement-logs",
 ] as const;
 export type LogCategory = (typeof logCategories)[number];
 export interface LogEvent {

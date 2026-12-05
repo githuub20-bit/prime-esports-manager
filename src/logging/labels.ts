@@ -44,6 +44,56 @@ export function operationTitle(language: Language, action: string): string {
 }
 
 const management: Record<string, readonly [string, string, string]> = {
+  "announcement.permissions": [
+    "Announcement permissions",
+    "Права на публикацию объявлений",
+    "Elan icazələri",
+  ],
+  "announcement.text": [
+    "Message publication",
+    "Публикация сообщения",
+    "Mesajın dərc edilməsi",
+  ],
+  "announcement.send": [
+    "Message publication",
+    "Публикация сообщения",
+    "Mesajın dərc edilməsi",
+  ],
+  "announcement.embed": [
+    "Embed publication",
+    "Публикация карточки",
+    "Kartın dərc edilməsi",
+  ],
+  "announcement.edit": [
+    "Published message edit",
+    "Изменение публикации",
+    "Paylaşımın dəyişdirilməsi",
+  ],
+  "announcement.delete": [
+    "Published message deletion",
+    "Удаление публикации",
+    "Paylaşımın silinməsi",
+  ],
+  "announcement.settings": [
+    "Announcement settings",
+    "Настройки объявлений",
+    "Elan ayarları",
+  ],
+  "announcement.templateCreate": [
+    "Template creation",
+    "Создание шаблона",
+    "Şablonun yaradılması",
+  ],
+  "announcement.templateEdit": [
+    "Template update",
+    "Изменение шаблона",
+    "Şablonun dəyişdirilməsi",
+  ],
+  "announcement.templateDelete": [
+    "Template deletion",
+    "Удаление шаблона",
+    "Şablonun silinməsi",
+  ],
   add: actions.roleAdd,
   remove: actions.roleRemove,
   warn: ["Warning", "Предупреждение", "Xəbərdarlıq"],
@@ -140,6 +190,7 @@ const categoryNames: Record<LogCategory, readonly [string, string, string]> = {
   "command-logs": ["Commands", "Команды", "Əmrlər"],
   "system-logs": ["System", "Система", "Sistem"],
   "verification-logs": ["Verification", "Верификация", "Təsdiqləmə"],
+  "announcement-logs": ["Announcements", "Объявления", "Elanlar"],
 };
 export function categoryLabel(language: Language, category: LogCategory) {
   return categoryNames[category][languageIndex[language]];
