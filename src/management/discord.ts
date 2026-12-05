@@ -2,6 +2,7 @@ import {
   ChannelType,
   DiscordAPIError,
   DiscordjsError,
+  OverwriteType,
   PermissionFlagsBits as P,
   type Guild,
   type GuildMember,
@@ -154,6 +155,34 @@ export async function destinationChannel(
     "channelBotPermissions",
   );
   return channel;
+}
+
+export function privateModerationDestination(
+  channel: GuildTextBasedChannel,
+  policies: Policy[],
+) {
+  const { guild } = channel;
+  if (
+    channel.isThread() ||
+    channel.permissionsFor(guild.roles.everyone).has(P.ViewChannel)
+  )
+    return false;
+  const bot = guild.members.me;
+  return channel.permissionOverwrites.cache.every((overwrite) => {
+    if (!overwrite.allow.has(P.ViewChannel)) return true;
+    if (overwrite.type === OverwriteType.Member)
+      return overwrite.id === guild.ownerId || overwrite.id === bot?.id;
+    const role = guild.roles.cache.get(overwrite.id);
+    if (!role) return false;
+    if (role.managed && bot?.roles.cache.has(role.id)) return true;
+    return permitted(
+      false,
+      role.permissions.has(P.Administrator),
+      new Set([role.id]),
+      policies,
+      "automod.history",
+    );
+  });
 }
 
 // Reject recognizable authentication material before storing or displaying staff-entered text.

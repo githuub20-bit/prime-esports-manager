@@ -2,6 +2,12 @@ import type { Language } from "../localization.js";
 import { languageIndex } from "./suite.js";
 
 const titles = {
+  "automod.delete": ["Message removed", "Сообщение удалено", "Mesaj silindi"],
+  "automod.reminder": [
+    "Server rules reminder",
+    "Напоминание о правилах",
+    "Server qaydaları barədə xatırlatma",
+  ],
   warn: ["Warning issued", "Вынесено предупреждение", "Xəbərdarlıq verildi"],
   mute: [
     "Temporary mute applied",

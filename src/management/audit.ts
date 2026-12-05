@@ -12,6 +12,7 @@ import type { Logger } from "pino";
 import { errorDetails } from "../logger.js";
 import type { Language } from "../localization.js";
 import type { Audit, AuditRow, ManagementStore } from "./store.js";
+import { privateModerationDestination } from "./discord.js";
 
 export const categories = logCategories;
 
@@ -66,16 +67,28 @@ export function createAudit(store: ManagementStore, logger: Logger) {
         return row;
       }
       language = policy?.language ?? language;
-      const destination = await store.destination(guild.id, event.category);
+      const automatic = event.category.startsWith("automod-");
+      const destination =
+        (await store.destination(guild.id, event.category)) ||
+        (automatic
+          ? await store.destination(guild.id, "automod-logs")
+          : undefined);
       if (!destination) {
         await state("unconfigured");
         return row;
       }
-      const channel = await guild.channels.fetch(destination);
+      const channel = automatic
+        ? await guild.channels.fetch(destination, { force: true })
+        : await guild.channels.fetch(destination);
       const bot = guild.members.me;
       if (
         !channel?.isTextBased() ||
         !channel.isSendable() ||
+        (automatic &&
+          !privateModerationDestination(
+            channel,
+            (await store.policies(guild.id)).staff,
+          )) ||
         !bot ||
         !channel
           .permissionsFor(bot)

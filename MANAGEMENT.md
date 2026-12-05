@@ -1,5 +1,9 @@
 # Prime eSports Manager P2–P4
 
+## Advanced Auto Moderation
+
+Open `/manager → Auto Moderation` for rule configuration, the private simulator, incident history, staff review, operating mode and emergency disable. Automatic formal warnings and timeouts are visible in the existing **Cases** section. See the [Auto Moderation operator guide](AUTO-MODERATION.md) for the full navigation, capability list and deployment checklist.
+
 ## What changed
 
 P2 adds guild-scoped staff capabilities, role allowlists and permanent role operations. P3 persists temporary assignments and claims expiration work in PostgreSQL. P4 adds member and channel moderation, confirmation buttons, and guild-scoped cases. Management actions and authorization denials have a PostgreSQL audit trail. Discord audit embeds use separate, configurable destinations. P1 commands, language preferences and health endpoints remain available.

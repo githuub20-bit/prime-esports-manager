@@ -21,6 +21,7 @@ import { createManagerPanel } from "./panel/service.js";
 import { createAudit } from "./management/audit.js";
 import { createManagement } from "./management/service.js";
 import { createStorage } from "./storage.js";
+import { createAutoModeration } from "./automod/service.js";
 
 async function main() {
   let config;
@@ -57,6 +58,9 @@ async function main() {
       GatewayIntentBits.GuildModeration,
       GatewayIntentBits.GuildVoiceStates,
       GatewayIntentBits.GuildMessages,
+      ...(config.ENABLE_MESSAGE_CONTENT
+        ? [GatewayIntentBits.MessageContent]
+        : []),
       ...(config.ENABLE_MEMBER_EVENTS ? [GatewayIntentBits.GuildMembers] : []),
     ],
     partials: [
@@ -67,14 +71,26 @@ async function main() {
     ],
     allowedMentions: { parse: [], repliedUser: false },
   });
-  const management = createManagement(storage.management, logger, {
+  const notificationOptions = {
     actions: config.PLAYER_DM_ACTIONS,
     defaultLanguage: config.PLAYER_DM_LANGUAGE,
     getLanguage: storage.getLanguage,
     ...(config.PLAYER_DM_APPEAL_URL
       ? { appealUrl: config.PLAYER_DM_APPEAL_URL }
       : {}),
-  });
+  };
+  const management = createManagement(
+    storage.management,
+    logger,
+    notificationOptions,
+  );
+  const automatic = createAutoModeration(
+    storage.management,
+    guildId,
+    config.ENABLE_MESSAGE_CONTENT,
+    logger,
+    notificationOptions,
+  );
   const auditDelivery = createAudit(storage.management, logger);
   const logging = createLogging(storage.management, logger);
   const discordOAuth = config.DISCORD_OAUTH_REDIRECT_URI
@@ -141,6 +157,17 @@ async function main() {
       });
   }
   registerGatewayLogs(client, emit);
+  function inspectMessage(message: Parameters<typeof automatic.process>[0]) {
+    if (!started || stopping || !storage.isReady()) return;
+    const task = automatic.process(message);
+    inFlight.add(task);
+    void task.finally(() => inFlight.delete(task));
+  }
+  client.on(Events.MessageCreate, inspectMessage);
+  client.on(Events.MessageUpdate, (before, after) => {
+    if (before.partial || after.partial || before.content !== after.content)
+      inspectMessage(after);
+  });
   const panel = createManagerPanel(
     storage.management,
     management,
@@ -149,6 +176,7 @@ async function main() {
     status,
     storage.setLanguage,
     logger,
+    automatic,
   );
   const route = createInteractionRouter({
     guildId,
@@ -266,6 +294,7 @@ async function main() {
         const task = Promise.allSettled([
           logging.drain(guild),
           auditDelivery.drain(guild),
+          automatic.cleanup(),
         ]).then((results) => {
           for (const result of results)
             if (result.status === "rejected")

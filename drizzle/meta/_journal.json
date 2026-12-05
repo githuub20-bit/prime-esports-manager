@@ -36,6 +36,13 @@
       "when": 1796469181789,
       "tag": "0004_announcements",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796489950459,
+      "tag": "0005_auto_moderation",
+      "breakpoints": true
     }
   ]
 }

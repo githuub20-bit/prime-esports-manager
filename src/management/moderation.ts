@@ -97,6 +97,99 @@ export function createModeration(store: ManagementStore, audit?: AuditWriter) {
   }
 
   return {
+    async automatic(
+      guild: Guild,
+      target: GuildMember,
+      input: {
+        kind: "warn" | "timeout";
+        incidentId: string;
+        reason: string;
+        channelId: string;
+        seconds: number;
+        stillEnabled(): void;
+      },
+    ) {
+      const bot = guild.members.me;
+      requireCondition(
+        bot &&
+          guild.id === target.guild.id &&
+          target.id !== guild.ownerId &&
+          !target.user.bot &&
+          !target.permissions.has(P.Administrator) &&
+          bot.roles.highest.comparePositionTo(target.roles.highest) > 0,
+      );
+      requireCondition(
+        Number.isInteger(input.seconds) &&
+          input.seconds >= 1 &&
+          input.seconds <= 2_419_200,
+      );
+      const timeout = input.kind === "timeout";
+      const expiresAt = timeout
+        ? new Date(Date.now() + input.seconds * 1000)
+        : null;
+      if (
+        expiresAt &&
+        (target.communicationDisabledUntilTimestamp ?? 0) >= expiresAt.getTime()
+      )
+        return;
+      if (timeout) requireCondition(target.moderatable);
+      input.stillEnabled();
+      const row = await store.createOperation(
+        {
+          guildId: guild.id,
+          actorId: bot.id,
+          targetId: target.id,
+          kind: input.kind,
+          interactionId: "automod:" + input.incidentId,
+          reason: input.reason,
+          subject: "member:" + target.id,
+          status: "running",
+          data: {
+            channelId: input.channelId,
+            ...(timeout ? { duration: input.seconds } : {}),
+          },
+        },
+        true,
+      );
+      requireCondition(row, "conflict");
+      try {
+        if (expiresAt) {
+          const fresh = await member(guild, target.id);
+          requireCondition(fresh?.moderatable);
+          if (
+            (fresh.communicationDisabledUntilTimestamp ?? 0) >=
+            expiresAt.getTime()
+          ) {
+            await store.updateOperation(guild.id, row.id, "running", {
+              status: "failed",
+              result: "longer-timeout-preserved",
+            });
+            return;
+          }
+          input.stillEnabled();
+          await fresh.disableCommunicationUntil(expiresAt, input.reason);
+        }
+        if (!expiresAt) input.stillEnabled();
+        const completed = await store.updateOperation(
+          guild.id,
+          row.id,
+          "running",
+          {
+            status: "successful",
+            result: timeout ? "timeout-set" : "warning-recorded",
+            expiresAt,
+          },
+        );
+        requireCondition(completed, "conflict");
+        return completed;
+      } catch (error) {
+        await store.updateOperation(guild.id, row.id, "running", {
+          status: "uncertain",
+          result: "automatic-execution-unconfirmed",
+        });
+        throw error;
+      }
+    },
     async execute(
       guild: Guild,
       actor: GuildMember,

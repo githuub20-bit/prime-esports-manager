@@ -44,6 +44,21 @@ export function operationTitle(language: Language, action: string): string {
 }
 
 const management: Record<string, readonly [string, string, string]> = {
+  "automod.incident": [
+    "Automatic moderation incident",
+    "Случай автомодерации",
+    "Avtomatik moderasiya hadisəsi",
+  ],
+  "automod.configuration": [
+    "Automatic moderation settings",
+    "Настройки автомодерации",
+    "Avtomatik moderasiya ayarları",
+  ],
+  "automod.review": [
+    "Incident review",
+    "Проверка случая",
+    "Hadisənin yoxlanması",
+  ],
   "announcement.permissions": [
     "Announcement permissions",
     "Права на публикацию объявлений",
@@ -191,6 +206,38 @@ const categoryNames: Record<LogCategory, readonly [string, string, string]> = {
   "system-logs": ["System", "Система", "Sistem"],
   "verification-logs": ["Verification", "Верификация", "Təsdiqləmə"],
   "announcement-logs": ["Announcements", "Объявления", "Elanlar"],
+  "automod-logs": ["Auto Moderation", "Автомодерация", "Avtomatik moderasiya"],
+  "automod-deletion-logs": [
+    "Automatic deletions",
+    "Автоматические удаления",
+    "Avtomatik silinmələr",
+  ],
+  "automod-language-logs": [
+    "Language violations",
+    "Языковые нарушения",
+    "Dil qaydasının pozulması",
+  ],
+  "automod-spam-logs": ["Spam incidents", "Случаи спама", "Spam hadisələri"],
+  "automod-link-logs": [
+    "Link incidents",
+    "Нарушения со ссылками",
+    "Keçid pozuntuları",
+  ],
+  "automod-punishment-logs": [
+    "Automatic penalties",
+    "Автоматические наказания",
+    "Avtomatik cəzalar",
+  ],
+  "automod-config-logs": [
+    "Auto Moderation changes",
+    "Изменения автомодерации",
+    "Avtomatik moderasiya dəyişiklikləri",
+  ],
+  "automod-failure-logs": [
+    "Auto Moderation failures",
+    "Сбои автомодерации",
+    "Avtomatik moderasiya xətaları",
+  ],
 };
 export function categoryLabel(language: Language, category: LogCategory) {
   return categoryNames[category][languageIndex[language]];

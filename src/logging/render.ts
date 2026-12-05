@@ -14,9 +14,20 @@ import { safeUserText, snowflakePattern } from "../management/discord.js";
 import { formatDuration } from "../management/duration.js";
 import { stateLabel, timestamp, wording } from "../management/text.js";
 import { categoryLabel, eventTitle, operationTitle } from "./labels.js";
-import { logCategories, type LogCategory } from "./events.js";
+import {
+  actionLabel as autoActionLabel,
+  outcomeLabel as autoOutcomeLabel,
+  ruleLabel,
+} from "../automod/labels.js";
+import { actions as autoActions } from "../automod/policy.js";
+import {
+  autoLogCategories,
+  logCategories,
+  type LogCategory,
+} from "./events.js";
 
 interface EventPresentation {
+  referenceId?: string | null;
   category: string;
   action: string;
   createdAt: Date;
@@ -144,6 +155,9 @@ export async function renderLog(
   language: Language,
   event: EventPresentation,
 ) {
+  const outcomeLabel = event.action.startsWith("automod.")
+    ? autoOutcomeLabel
+    : stateLabel;
   const directory = entityDirectory(guild);
   const yes = (value: boolean) => ui(language, value ? "yes" : "no");
   const roleValue = async (ids: string) => {
@@ -375,14 +389,18 @@ export async function renderLog(
     .setAuthor({ name: "Prime Tank eSports" })
     .setTitle(
       event.outcome && event.outcome !== "successful"
-        ? stateLabel(language, event.outcome) +
+        ? outcomeLabel(language, event.outcome) +
             " · " +
             operationTitle(language, event.action)
         : eventTitle(language, event.action),
     )
     .setColor(eventColor(event.action, event.outcome))
     .setTimestamp(event.createdAt);
-  if (logCategories.some((category) => category === event.category))
+  if (
+    [...logCategories, ...autoLogCategories].some(
+      (category) => category === event.category,
+    )
+  )
     embed.setFooter({
       text: categoryLabel(language, event.category as LogCategory),
     });
@@ -444,9 +462,57 @@ export async function renderLog(
   if (event.outcome)
     embed.addFields({
       name: wording(language, "status"),
-      value: stateLabel(language, event.outcome),
+      value: outcomeLabel(language, event.outcome),
       inline: true,
     });
+  if (event.action === "automod.incident" && event.referenceId) {
+    const labels = {
+      en: [
+        "Incident ID",
+        "Matched rules",
+        "Severity",
+        "Action attempted",
+        "Confidence",
+      ],
+      ru: [
+        "ID случая",
+        "Сработавшие правила",
+        "Тяжесть",
+        "Попытка действия",
+        "Уверенность",
+      ],
+      az: [
+        "Hadisə ID-si",
+        "İşə düşən qaydalar",
+        "Ciddilik",
+        "Nəzərdə tutulan tədbir",
+        "Əminlik",
+      ],
+    } as const;
+    const [incident, rules, severity, attempted, confidence] = labels[language];
+    embed.addFields({ name: incident, value: event.referenceId });
+    const details = { categories: rules, severity, attempted, confidence };
+    for (const [key, name] of Object.entries(details)) {
+      const value = event.state?.[key];
+      if (value !== null && value !== undefined) {
+        const action =
+          key === "attempted" && autoActions.find((item) => item === value);
+        const display = action
+          ? autoActionLabel(language, action)
+          : key === "categories"
+            ? String(value)
+                .split(", ")
+                .map((category) => ruleLabel(language, category))
+                .join(", ")
+            : String(value);
+        embed.addFields({
+          name,
+          value: display.slice(0, 240),
+          inline: true,
+        });
+      }
+    }
+  }
   if (
     event.state?.caseNumber &&
     /^\d{1,19}$/.test(String(event.state.caseNumber))
@@ -456,7 +522,11 @@ export async function renderLog(
       value: "#" + event.state.caseNumber,
       inline: true,
     });
-  if (event.reason && safeUserText(event.reason))
+  if (
+    event.action !== "automod.review" &&
+    event.reason &&
+    safeUserText(event.reason)
+  )
     embed.addFields({
       name: wording(language, "reason"),
       value: event.reason.slice(0, 400),

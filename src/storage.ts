@@ -5,6 +5,7 @@ import { createPool } from "./db/pool.js";
 import { entranceSettings, loggingPolicies } from "./db/suite.js";
 import { guildSettings } from "./db/management.js";
 import { languagePreferences } from "./db/schema.js";
+import { autoPolicies, incidents } from "./db/automod.js";
 import type { Language } from "./localization.js";
 
 export function createStorage(uri: string, onError: (error: unknown) => void) {
@@ -38,6 +39,11 @@ export function createStorage(uri: string, onError: (error: unknown) => void) {
       .select({ guildId: loggingPolicies.guildId })
       .from(loggingPolicies)
       .limit(0);
+    await db
+      .select({ guildId: autoPolicies.guildId })
+      .from(autoPolicies)
+      .limit(0);
+    await db.select({ guildId: incidents.guildId }).from(incidents).limit(0);
   }
 
   async function monitor() {

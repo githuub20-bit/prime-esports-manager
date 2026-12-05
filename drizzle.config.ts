@@ -7,6 +7,7 @@ export default defineConfig({
     "./src/db/management.ts",
     "./src/db/suite.ts",
     "./src/db/announcements.ts",
+    "./src/db/automod.ts",
   ],
   out: "./drizzle",
 });

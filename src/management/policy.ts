@@ -26,6 +26,18 @@ export const capabilities = [
   "audit.read",
   "configure",
   ...announcementCapabilities,
+  "automod.view",
+  "automod.history",
+  "automod.evidence",
+  "automod.review",
+  "automod.simulate",
+  "automod.words",
+  "automod.language",
+  "automod.rules",
+  "automod.exemptions",
+  "automod.punishment",
+  "automod.logs",
+  "automod.mode",
 ] as const;
 export type Capability = (typeof capabilities)[number];
 export type Policy = { roleId: string; capability: string; allowed: boolean };

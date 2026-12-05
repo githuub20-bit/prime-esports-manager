@@ -23,7 +23,18 @@ export const logCategories = [
   "verification-logs",
   "announcement-logs",
 ] as const;
-export type LogCategory = (typeof logCategories)[number];
+export const autoLogCategories = [
+  "automod-logs",
+  "automod-deletion-logs",
+  "automod-language-logs",
+  "automod-spam-logs",
+  "automod-link-logs",
+  "automod-punishment-logs",
+  "automod-config-logs",
+  "automod-failure-logs",
+] as const;
+export type LogCategory =
+  (typeof logCategories)[number] | (typeof autoLogCategories)[number];
 export interface LogEvent {
   eventKey: string;
   category: LogCategory;

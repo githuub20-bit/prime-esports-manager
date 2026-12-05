@@ -83,6 +83,10 @@ const runtimeSchema = discordSchema.extend({
     .enum(["true", "false"])
     .default("false")
     .transform((value) => value === "true"),
+  ENABLE_MESSAGE_CONTENT: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
   ENABLE_TEST_VERIFICATION: z
     .enum(["true", "false"])
     .default("false")

@@ -28,6 +28,7 @@ export const notificationActions = [
   "shorten",
   "cancel",
   "temporary.expired",
+  "automod.delete",
 ] as const;
 
 export type NotificationOptions = {
@@ -43,9 +44,58 @@ type Notice = Pick<
 > & {
   completedAt?: Date;
   playerName?: string | undefined;
+  automatic?: {
+    category: "words" | "language" | "spam" | "links" | "mentions";
+    deleted: boolean;
+  };
 };
 
+const automaticCopy = {
+  en: [
+    "Automatic Moderation",
+    "Category",
+    "Channel",
+    "Your message was removed.",
+    "Offensive language",
+    "Channel language",
+    "Spam",
+    "Links and advertisements",
+    "Mass mentions",
+  ],
+  ru: [
+    "Автомодерация",
+    "Категория",
+    "Канал",
+    "Ваше сообщение удалено.",
+    "Оскорбительная лексика",
+    "Язык канала",
+    "Спам",
+    "Ссылки и реклама",
+    "Массовые упоминания",
+  ],
+  az: [
+    "Avtomatik moderasiya",
+    "Kateqoriya",
+    "Kanal",
+    "Mesajınız silindi.",
+    "Təhqiramiz ifadələr",
+    "Kanalın dili",
+    "Spam",
+    "Keçidlər və reklam",
+    "Kütləvi etiketləmə",
+  ],
+} as const;
+const automaticCategory = {
+  words: 4,
+  language: 5,
+  spam: 6,
+  links: 7,
+  mentions: 8,
+} as const;
+
 const colors = {
+  "automod.delete": 0xc28522,
+  "automod.reminder": 0x2458b3,
   warn: 0xc28522,
   mute: 0xb73342,
   timeout: 0xb73342,
@@ -74,7 +124,8 @@ export function renderPlayerNotification(
   appealUrl?: string,
   now = new Date(),
 ) {
-  const kind = operation.kind as (typeof notificationActions)[number];
+  const kind = operation.kind as
+    (typeof notificationActions)[number] | "automod.reminder";
   const template =
     kind === "temp" && context.roleName?.toLowerCase() === "muted"
       ? "mute"
@@ -143,6 +194,38 @@ export function renderPlayerNotification(
     add("status", label("active"));
   if (appealUrl)
     embed.setDescription("[" + label("appeal") + "](" + appealUrl + ")");
+  if (operation.automatic) {
+    const copy = automaticCopy[language];
+    embed.setTitle(copy[0] + " | " + notificationTitle(language, template));
+    embed.addFields({
+      name: copy[1],
+      value: copy[automaticCategory[operation.automatic.category]],
+      inline: true,
+    });
+    if (operation.data.channelId)
+      embed.addFields({
+        name: copy[2],
+        value: "<#" + operation.data.channelId + ">",
+        inline: true,
+      });
+    if (operation.automatic.deleted) {
+      const appeal = appealUrl
+        ? "\n[" + label("appeal") + "](" + appealUrl + ")"
+        : "";
+      embed.setDescription(copy[3] + appeal);
+    }
+    if (kind === "automod.reminder") {
+      const description = {
+        en: "Please follow the server rules and any language requirement for the channel.",
+        ru: "Пожалуйста, соблюдайте правила сервера и языковые требования канала.",
+        az: "Zəhmət olmasa, serverin qaydalarına və kanalın dil tələblərinə əməl edin.",
+      }[language];
+      embed.setDescription(
+        description +
+          (appealUrl ? "\n[" + label("appeal") + "](" + appealUrl + ")" : ""),
+      );
+    }
+  }
   return embed;
 }
 
@@ -152,7 +235,12 @@ export function createNotifications(
   options?: NotificationOptions,
 ) {
   return async (guild: Guild, operation: Notice) => {
-    if (!options?.actions.includes(operation.kind)) return;
+    if (
+      !options ||
+      (!options.actions.includes(operation.kind) &&
+        !(operation.automatic && operation.kind === "automod.reminder"))
+    )
+      return;
     try {
       // The operation or assignment UUID is the delivery claim and Discord nonce.
       const [claim] = await store.db
@@ -176,7 +264,7 @@ export function createNotifications(
         errorDetails(error),
         "Player notification could not be claimed",
       );
-      return;
+      return "failed" as const;
     }
     let outcome: "failed" | "blocked" | "sent" = "failed";
     try {
@@ -251,6 +339,7 @@ export function createNotifications(
         "Player notification outcome could not be recorded",
       );
     }
+    return outcome;
   };
 }
 

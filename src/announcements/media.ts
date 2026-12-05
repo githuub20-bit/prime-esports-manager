@@ -1,4 +1,5 @@
 import type { Attachment } from "discord.js";
+import { readDiscordAttachment } from "../discord/attachments.js";
 
 export const maxStudioImage = 256 * 1024;
 export const maxEncodedStudioImage = Math.ceil(maxStudioImage / 3) * 4;
@@ -21,7 +22,6 @@ export async function readStudioImage(
     "url" | "size" | "width" | "height" | "contentType"
   >,
 ) {
-  const url = new URL(attachment.url);
   if (
     attachment.size > maxStudioImage ||
     attachment.size < 16 ||
@@ -31,37 +31,11 @@ export async function readStudioImage(
     attachment.height > 4096 ||
     !["image/png", "image/jpeg", "image/webp"].includes(
       attachment.contentType ?? "",
-    ) ||
-    url.origin !== "https://cdn.discordapp.com" ||
-    url.username ||
-    url.password ||
-    !url.pathname.startsWith("/attachments/")
+    )
   )
     return undefined;
-  const response = await fetch(url, {
-    redirect: "error",
-    signal: AbortSignal.timeout(5000),
-  });
-  if (!response.ok || !response.body) return undefined;
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > attachment.size || size > maxStudioImage) {
-        await reader.cancel();
-        return undefined;
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  if (size !== attachment.size) return undefined;
-  const bytes = Buffer.concat(chunks, size);
+  const bytes = await readDiscordAttachment(attachment, maxStudioImage);
+  if (!bytes) return undefined;
   const extension = studioImageExtension(bytes);
   if (
     !extension ||

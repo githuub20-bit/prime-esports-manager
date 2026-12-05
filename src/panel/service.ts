@@ -41,6 +41,8 @@ import {
   createAnnouncements,
 } from "../announcements/service.js";
 import { announcementCopy } from "../announcements/copy.js";
+import { autoPanel, copy as autoCopy } from "../automod/panel.js";
+import type { AutoModeration } from "../automod/service.js";
 import { announcementCapabilities } from "../management/policy.js";
 import { t } from "../localization/suite.js";
 import { ui } from "../localization/workflows.js";
@@ -133,6 +135,7 @@ const viewPolicies: Partial<Record<PanelView, Capability[]>> = {
   cases: ["moderation.read"],
   audit: ["audit.read"],
   logging: ["configure"],
+  automod: ["automod.view"],
   entrance: ["configure"],
   server: ["configure"],
   announcements: [...announcementCapabilities].filter(
@@ -161,10 +164,12 @@ export function createManagerPanel(
     language: Language,
   ) => Promise<void>,
   logger: Logger,
+  autoModeration?: AutoModeration,
 ) {
   const sessions = createSessions();
   const audit = createAudit(store, logger);
   const announcements = announcementPanel(createAnnouncements(store, audit));
+  const automatic = autoModeration ? autoPanel(autoModeration) : undefined;
   const studioAccess = new WeakMap<
     PanelSession,
     { language: Language; capabilities: ReadonlySet<Capability> }
@@ -817,6 +822,14 @@ export function createManagerPanel(
       selectedChannel,
       details,
     );
+    if (view === "automod") {
+      requireCondition(automatic, "missing");
+      const view = await automatic.render(actor, session, language, allowed);
+      embed
+        .setTitle(autoCopy(language, "title") + " · " + view.title)
+        .setDescription(view.description);
+      layout.components.push(...view.components);
+    }
     if (view !== "announcements") return layout;
     const studio = await announcements.render(
       guild,
@@ -1146,6 +1159,7 @@ export function createManagerPanel(
         (!["submit", "submit-logging", "confirm", "confirm-role"].includes(
           action,
         ) &&
+          !action.startsWith("auto-submit-") &&
           token !== String(session.revision))
       ) {
         await notice(interaction, t(language, "expired"));
@@ -1177,6 +1191,36 @@ export function createManagerPanel(
           (interaction.isStringSelectMenu() && action === "choose-form");
         const { guild, actor, allowed } = await principal(interaction, direct);
         requireCondition(viewAllowed(session.view, allowed));
+        if (action.startsWith("auto-")) {
+          requireCondition(
+            automatic &&
+              session.view === "automod" &&
+              (interaction.isButton() ||
+                interaction.isModalSubmit() ||
+                interaction.isStringSelectMenu()),
+          );
+          if (!interaction.isModalSubmit())
+            requireCondition(Number(token) === session.revision, "conflict");
+          const outcome = await automatic.handle(
+            interaction,
+            actor as GuildMember,
+            session,
+            language,
+            action,
+          );
+          if (outcome === "modal") return;
+          session.revision++;
+          await interaction.editReply(
+            await build(
+              guild,
+              language,
+              session,
+              allowed,
+              actor as GuildMember,
+            ),
+          );
+          return;
+        }
         if (action.startsWith("ann-")) {
           requireCondition(
             session.view === "announcements" &&
@@ -1809,6 +1853,14 @@ export function createManagerPanel(
         );
         await interaction.editReply({ ...payload, content: feedback ?? null });
       } catch (error) {
+        if (action.startsWith("auto-") && !(error instanceof Rejection)) {
+          logger.warn(
+            { action, interactionId: interaction.id },
+            "Auto Moderation interaction failed",
+          );
+          await notice(interaction, autoCopy(language, "invalid"));
+          return;
+        }
         if (action.startsWith("ann-")) {
           if (error instanceof AnnouncementChangedOutside) {
             await notice(

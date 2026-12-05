@@ -194,6 +194,7 @@ export function createInteractionRouter(deps: Dependencies) {
         interaction.isButton() && opensAnnouncementForm(action);
       const direct =
         studioModal ||
+        (interaction.isButton() && action.startsWith("auto-form-")) ||
         (interaction.isButton() && isPanelForm(interaction.customId)) ||
         (interaction.isStringSelectMenu() && action === "choose-form");
       await dispatch(interaction, {
@@ -203,7 +204,7 @@ export function createInteractionRouter(deps: Dependencies) {
         updateMessage:
           !direct &&
           (!interaction.isModalSubmit() ||
-            /^(submit-logging$|ann-submit-)/.test(action)),
+            /^(submit-logging$|ann-submit-|auto-submit-)/.test(action)),
         run: (input, { language }) => panel.interact(input, language),
       });
       return;

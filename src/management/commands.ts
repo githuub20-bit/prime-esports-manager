@@ -240,7 +240,9 @@ config.addSubcommand((sub) =>
         .setDescriptionLocalization("ru", "Функция бота")
         .addChoices(
           ...capabilities
-            .filter((value) => value !== "configure")
+            .filter(
+              (value) => value !== "configure" && !value.startsWith("automod."),
+            )
             .map((value) => ({ name: value, value })),
         ),
     )
