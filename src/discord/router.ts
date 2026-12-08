@@ -1,4 +1,6 @@
 import { Rejection } from "../management/discord.js";
+import { webAccessContext } from "../management/web-access-context.js";
+import type { createPlatformDirectory } from "../management/platform-access.js";
 import { opensAnnouncementForm } from "../announcements/panel.js";
 import {
   isPanelComponent,
@@ -55,6 +57,10 @@ type Dependencies = Omit<RouteContext, "language"> & {
   readonly registrationEnabled?: boolean;
   readonly record?: (event: LogEvent) => void;
   readonly getLanguage: (guildId: string, userId: string) => Promise<unknown>;
+  readonly platformAccess?: (
+    guildId: string,
+    userId: string,
+  ) => ReturnType<ReturnType<typeof createPlatformDirectory>["access"]>;
 };
 
 export function createInteractionRouter(deps: Dependencies) {
@@ -71,8 +77,13 @@ export function createInteractionRouter(deps: Dependencies) {
         interaction.memberPermissions,
         route?.access ?? "member",
       );
-      if (denial || !route) {
-        if (denial && interaction.guildId === deps.guildId)
+      const access =
+        !denial && route && interaction.guildId && deps.platformAccess
+          ? await deps.platformAccess(interaction.guildId, interaction.user.id)
+          : undefined;
+      const platformDenied = access && (!access.ok || !access.grants.length);
+      if (denial || !route || platformDenied) {
+        if ((denial || platformDenied) && interaction.guildId === deps.guildId)
           deps.record?.({
             eventKey: "denied:" + interaction.id,
             category: "command-logs",
@@ -80,7 +91,10 @@ export function createInteractionRouter(deps: Dependencies) {
             actorId: interaction.user.id,
           });
         await interaction.reply({
-          content: translate(language, denial ?? "unknown"),
+          content: translate(
+            language,
+            denial ?? (platformDenied ? "failed" : "unknown"),
+          ),
           flags: MessageFlags.Ephemeral,
         });
         expireReply(() => interaction.deleteReply(), errorNoticeMs);
@@ -118,7 +132,16 @@ export function createInteractionRouter(deps: Dependencies) {
           actorId: interaction.user.id,
           after: { command: interaction.commandName },
         });
-      await route.run(interaction, { ...deps, language });
+      if (access?.ok && interaction.guildId)
+        await webAccessContext.run(
+          {
+            guildId: interaction.guildId,
+            actorId: interaction.user.id,
+            decisions: access.decisions,
+          },
+          () => route.run(interaction, { ...deps, language }),
+        );
+      else await route.run(interaction, { ...deps, language });
     } catch (error) {
       if (interaction.guildId === deps.guildId)
         deps.record?.({

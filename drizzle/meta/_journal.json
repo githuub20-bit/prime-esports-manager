@@ -50,6 +50,27 @@
       "when": 1796510317917,
       "tag": "0006_automatic_verification",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796570200733,
+      "tag": "0007_web_dashboard_auth",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796685635114,
+      "tag": "0008_web_member_policies",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796687774938,
+      "tag": "0009_platform_staff",
+      "breakpoints": true
     }
   ]
 }

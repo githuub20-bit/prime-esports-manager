@@ -3,7 +3,7 @@ import tseslint from "typescript-eslint";
 import prettier from "eslint-config-prettier";
 
 export default [
-  { ignores: ["dist/**", "coverage/**"] },
+  { ignores: ["dist/**", "coverage/**", "web/.next/**", "web/next-env.d.ts"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   prettier,

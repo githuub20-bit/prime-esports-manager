@@ -1,3 +1,4 @@
+import { applicationDecision } from "./web-access-context.js";
 import type { MutationInput } from "../panel/session.js";
 import {
   assignmentActions,
@@ -28,6 +29,7 @@ import {
   type RoleSelectMenuInteraction,
 } from "discord.js";
 import type { Logger } from "pino";
+import { auditCorrelation } from "./audit-context.js";
 import {
   assignments,
   auditEvents,
@@ -56,6 +58,7 @@ import {
   safeUserText,
   snowflakePattern,
   destinationChannel,
+  selectedRole,
   uuidPattern,
 } from "./discord.js";
 import {
@@ -112,6 +115,7 @@ function can(
   policies: Awaited<ReturnType<ManagementStore["policies"]>>,
 ) {
   return (capability: Capability) =>
+    applicationDecision(actor.guild.id, actor.id, capability) ??
     permitted(
       actor.id === actor.guild.ownerId,
       actor.permissions.has(P.Administrator),
@@ -536,22 +540,7 @@ export function createManagement(
             allowed !== null,
           "invalid",
         );
-        await store.db
-          .insert(staffPolicies)
-          .values({
-            guildId: guild.id,
-            roleId: selected.id,
-            capability,
-            allowed,
-          })
-          .onConflictDoUpdate({
-            target: [
-              staffPolicies.guildId,
-              staffPolicies.roleId,
-              staffPolicies.capability,
-            ],
-            set: { allowed },
-          });
+        await setStaffPolicy(guild.id, selected.id, capability, allowed);
         if (capability.startsWith("announcement."))
           announcementChange = { capability, allowed };
       }
@@ -623,6 +612,26 @@ export function createManagement(
     });
   }
 
+  async function setStaffPolicy(
+    guildId: string,
+    roleId: string,
+    capability: string,
+    allowed: boolean,
+    writer: Pick<ManagementStore["db"], "insert"> = store.db,
+  ) {
+    await writer
+      .insert(staffPolicies)
+      .values({ guildId, roleId, capability, allowed })
+      .onConflictDoUpdate({
+        target: [
+          staffPolicies.guildId,
+          staffPolicies.roleId,
+          staffPolicies.capability,
+        ],
+        set: { allowed },
+      });
+  }
+
   async function execute(
     guild: Guild,
     actor: GuildMember,
@@ -646,6 +655,16 @@ export function createManagement(
       correlationId: operation.interactionId,
     };
     try {
+      if (
+        ["slowmode", "lock", "unlock"].includes(operation.kind) &&
+        applicationDecision(guild.id, actor.id, "channels.manage") === false
+      )
+        await authorizeStaff(
+          guild,
+          actor.id,
+          policies.staff,
+          "channels.manage",
+        );
       actor = await authorizeStaff(
         guild,
         actor.id,
@@ -798,10 +817,8 @@ export function createManagement(
     }
   }
 
-  async function submitOperation(
-    interaction:
-      ChatInputCommandInteraction | ModalSubmitInteraction | ButtonInteraction,
-    language: Language,
+  async function prepareOperation(
+    requestId: string,
     guild: Guild,
     actor: GuildMember,
     action: string,
@@ -823,7 +840,7 @@ export function createManagement(
     const operation = await store.createOperation(
       {
         guildId: guild.id,
-        interactionId: interaction.id,
+        interactionId: requestId,
         actorId: actor.id,
         targetId,
         kind: action,
@@ -839,7 +856,36 @@ export function createManagement(
       !roleKinds.includes(action),
     );
     requireCondition(operation, "conflict");
-    if (confirm) {
+    return operation;
+  }
+
+  async function submitOperation(
+    interaction:
+      ChatInputCommandInteraction | ModalSubmitInteraction | ButtonInteraction,
+    language: Language,
+    guild: Guild,
+    actor: GuildMember,
+    action: string,
+    targetId: string,
+    reason: string,
+    duration: number | null,
+    amount: number | null,
+    roleId?: string,
+    assignmentId?: string,
+  ) {
+    const operation = await prepareOperation(
+      interaction.id,
+      guild,
+      actor,
+      action,
+      targetId,
+      reason,
+      duration,
+      amount,
+      roleId,
+      assignmentId,
+    );
+    if (confirmations.has(action)) {
       await audit(
         guild,
         {
@@ -889,7 +935,169 @@ export function createManagement(
     expireReply(() => interaction.deleteReply(), actionNoticeMs);
   }
 
+  async function operationInput(
+    guild: Guild,
+    action: PanelMutation,
+    input: MutationInput,
+  ) {
+    const { roleId, assignmentId } = input;
+    const reason = input.reason.trim();
+    let targetId = input.target;
+    if (includesAction(assignmentActions, action)) {
+      requireCondition(
+        assignmentId && uuidPattern.test(assignmentId),
+        "invalid",
+      );
+      const [assignment] = await store.temporary(guild.id, [
+        eq(assignments.id, assignmentId),
+      ]);
+      requireCondition(assignment, "missing");
+      targetId = assignment.userId;
+    }
+    requireCondition(
+      targetId &&
+        snowflakePattern.test(targetId) &&
+        reason.length >= 5 &&
+        reason.length <= 400 &&
+        /[\p{L}\p{N}]/u.test(reason) &&
+        safeUserText(reason),
+      "invalid",
+    );
+    requireCondition(
+      includesAction(assignedRoleActions, action)
+        ? roleId && snowflakePattern.test(roleId)
+        : roleId === undefined,
+      "invalid",
+    );
+    requireCondition(
+      includesAction(assignmentActions, action) || assignmentId === undefined,
+      "invalid",
+    );
+    const timed = ["temp", "extend", "shorten", "timeout", "slowmode"].includes(
+      action,
+    );
+    const raw = input.duration ?? "";
+    const duration = !timed
+      ? null
+      : action === "slowmode" && raw === "0"
+        ? 0
+        : parseDuration(
+            raw,
+            action === "slowmode"
+              ? 21600
+              : action === "timeout"
+                ? timeoutMaximum
+                : temporaryMaximum,
+            action === "slowmode" ? 1 : 60,
+          );
+    const amount =
+      input.amount && /^\d{1,3}$/.test(input.amount)
+        ? Number(input.amount)
+        : null;
+    requireCondition(!timed || duration !== null, "invalid");
+    requireCondition(
+      action !== "purge" || (amount !== null && amount >= 2 && amount <= 100),
+      "invalid",
+    );
+    return { targetId, reason, duration, amount, roleId, assignmentId };
+  }
+
   return {
+    async webStaffPolicy(
+      guild: Guild,
+      actorId: string,
+      roleId: string,
+      capability: Capability,
+      allowed: boolean,
+    ) {
+      const { staff } = await store.policies(guild.id);
+      const actor = await authorizeStaff(guild, actorId, staff, "configure");
+      const role = await selectedRole(guild, roleId);
+      requireCondition(
+        role.id !== guild.id &&
+          !role.managed &&
+          capability !== "configure" &&
+          (actor.id === guild.ownerId ||
+            actor.roles.highest.comparePositionTo(role) > 0),
+        "denied",
+      );
+      await store.initialize(guild.id);
+      const announcement = capability.startsWith("announcement.");
+      await store.db.transaction(async (tx) => {
+        await setStaffPolicy(guild.id, role.id, capability, allowed, tx);
+        await tx.insert(auditEvents).values({
+          guildId: guild.id,
+          actorId,
+          targetId: role.id,
+          category: announcement ? "announcement-logs" : "command-logs",
+          action: announcement
+            ? "announcement.permissions"
+            : "configuration.staff",
+          outcome: "successful",
+          state: { capability, allowed },
+          correlationId: auditCorrelation.getStore(),
+        });
+      });
+    },
+    async webOperation(
+      guild: Guild,
+      actorId: string,
+      language: Language,
+      requestId: string,
+      action: PanelMutation,
+      input: MutationInput,
+    ) {
+      const { staff } = await store.policies(guild.id);
+      const actor = await authorizeStaff(
+        guild,
+        actorId,
+        staff,
+        mutationCaps[action],
+      );
+      const { targetId, reason, duration, amount, roleId, assignmentId } =
+        await operationInput(guild, action, input);
+      const operation = await prepareOperation(
+        "web:" + actorId + ":" + requestId,
+        guild,
+        actor,
+        action,
+        targetId,
+        reason,
+        duration,
+        amount,
+        roleId,
+        assignmentId,
+      );
+      if (confirmations.has(action)) return operation;
+      return execute(guild, actor, operation, language, roleId, assignmentId);
+    },
+    async webConfirm(
+      guild: Guild,
+      actorId: string,
+      language: Language,
+      id: string,
+    ) {
+      const pending = await store.findOperation(guild.id, id);
+      requireCondition(
+        pending?.actorId === actorId &&
+          pending.interactionId.startsWith("web:") &&
+          pending.status === "pending" &&
+          pending.expiresAt &&
+          pending.expiresAt.getTime() > Date.now() &&
+          confirmations.has(pending.kind),
+        "confirmationInvalid",
+      );
+      const { staff } = await store.policies(guild.id);
+      const actor = await authorizeStaff(
+        guild,
+        actorId,
+        staff,
+        moderationCapability(pending.kind),
+      );
+      const claimed = await store.claimConfirmation(guild.id, id, actorId);
+      requireCondition(claimed, "confirmationInvalid");
+      return execute(guild, actor, claimed, language);
+    },
     async panelOperation(
       interaction: ModalSubmitInteraction | ButtonInteraction,
       language: Language,
@@ -907,64 +1115,8 @@ export function createManagement(
             policies.staff,
             mutationCaps[action],
           );
-          const { reason, roleId, assignmentId } = input;
-          let targetId = input.target;
-          if (includesAction(assignmentActions, action)) {
-            requireCondition(
-              assignmentId && uuidPattern.test(assignmentId),
-              "invalid",
-            );
-            const [assignment] = await store.temporary(guild.id, [
-              eq(assignments.id, assignmentId),
-            ]);
-            requireCondition(assignment, "missing");
-            targetId = assignment.userId;
-          }
-          requireCondition(
-            targetId &&
-              snowflakePattern.test(targetId) &&
-              reason.length >= 5 &&
-              reason.length <= 400 &&
-              /[\p{L}\p{N}]/u.test(reason) &&
-              safeUserText(reason),
-            "invalid",
-          );
-          if (includesAction(assignedRoleActions, action))
-            requireCondition(
-              roleId && snowflakePattern.test(roleId),
-              "invalid",
-            );
-          const durationRequired = [
-            "temp",
-            "extend",
-            "shorten",
-            "timeout",
-            "slowmode",
-          ].includes(action);
-          const rawDuration = input.duration ?? "";
-          const duration = !durationRequired
-            ? null
-            : action === "slowmode" && rawDuration === "0"
-              ? 0
-              : parseDuration(
-                  rawDuration,
-                  action === "slowmode"
-                    ? 21600
-                    : action === "timeout"
-                      ? timeoutMaximum
-                      : temporaryMaximum,
-                  action === "slowmode" ? 1 : 60,
-                );
-          requireCondition(!durationRequired || duration !== null, "invalid");
-          const amount =
-            input.amount && /^\d{1,3}$/.test(input.amount)
-              ? Number(input.amount)
-              : null;
-          requireCondition(
-            action !== "purge" ||
-              (amount !== null && amount >= 2 && amount <= 100),
-            "invalid",
-          );
+          const { targetId, reason, duration, amount, roleId, assignmentId } =
+            await operationInput(guild, action, input);
           await submitOperation(
             interaction,
             language,
@@ -1044,13 +1196,18 @@ export function createManagement(
         const roles =
           "cache" in actor.roles ? [...actor.roles.cache.keys()] : actor.roles;
         requireCondition(
-          permitted(
-            interaction.user.id === guild.ownerId,
-            interaction.memberPermissions.has(P.Administrator),
-            new Set(roles),
-            policies.staff,
+          applicationDecision(
+            guild.id,
+            interaction.user.id,
             "moderation.read",
-          ),
+          ) ??
+            permitted(
+              interaction.user.id === guild.ownerId,
+              interaction.memberPermissions.has(P.Administrator),
+              new Set(roles),
+              policies.staff,
+              "moderation.read",
+            ),
         );
         const input = new TextInputBuilder()
           .setCustomId("number")

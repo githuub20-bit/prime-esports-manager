@@ -13,26 +13,31 @@ import { createLogger, errorDetails } from "./logger.js";
 import { createLogging } from "./logging/service.js";
 import { registerGatewayLogs, type LogEvent } from "./logging/events.js";
 import { createEntrance } from "./verification/entrance.js";
-import {
-  createDiscordOAuth,
-  discordCallbackPath,
-} from "./verification/discord-oauth.js";
 import { createManagerPanel } from "./panel/service.js";
 import { createAudit } from "./management/audit.js";
 import { createManagement } from "./management/service.js";
 import { createStorage } from "./storage.js";
 import { createAutoModeration } from "./automod/service.js";
-import { createRegistration } from "./verification/registration.js";
+import { createAnnouncements } from "./announcements/service.js";
+import { createWebManagement } from "./management/web.js";
 import {
-  createRegistrationHttp,
-  registrationBody,
-  registrationPath,
-} from "./verification/registration-http.js";
+  createPlatformDirectory,
+  protectedConfig,
+} from "./management/platform-access.js";
+import { createPlatformSync } from "./management/platform-sync.js";
+import { webConfig, webPath } from "./management/web-auth.js";
 
 async function main() {
   let config;
+  let dashboard;
+  let platform;
   try {
-    config = parseConfig(readEnvironment());
+    const env = readEnvironment();
+    config = parseConfig(env);
+    dashboard = webConfig(env);
+    platform = protectedConfig(env);
+    if (platform && platform.guildId !== config.DISCORD_TEST_GUILD_ID)
+      throw new Error("MANAGED_GUILD_ID must match the configured bot guild");
   } catch (error) {
     createLogger().fatal(
       { configuration: (error as Error).message },
@@ -50,10 +55,6 @@ async function main() {
   if (config.PLAYER_DM_ACTIONS.length === 0)
     logger.warn(
       "Player DMs are disabled because PLAYER_DM_ACTIONS is empty or unset",
-    );
-  if (!config.DISCORD_OAUTH_REDIRECT_URI)
-    logger.warn(
-      "Discord OAuth2 is disabled because DISCORD_OAUTH_REDIRECT_URI is unset",
     );
   const storage = createStorage(config.DATABASE_URL, (error) =>
     logger.error(errorDetails(error), "PostgreSQL connection error"),
@@ -99,47 +100,12 @@ async function main() {
   );
   const auditDelivery = createAudit(storage.management, logger);
   const logging = createLogging(storage.management, logger);
-  const discordOAuth = config.DISCORD_OAUTH_REDIRECT_URI
-    ? createDiscordOAuth(
-        applicationId,
-        guildId,
-        config.DISCORD_OAUTH_REDIRECT_URI,
-      )
-    : undefined;
-  const registration = config.ENABLE_SELF_SERVICE_VERIFICATION
-    ? createRegistration(
-        storage.management,
-        guildId,
-        (id) => entrance.get(id),
-        storage.getLanguage,
-        () => logger.warn("Verification player notification not delivered"),
-      )
-    : undefined;
-  const registrationHttp =
-    registration &&
-    config.DISCORD_OAUTH_REDIRECT_URI &&
-    config.VERIFICATION_SESSION_SECRET
-      ? createRegistrationHttp({
-          clientId: applicationId,
-          guildId,
-          redirectUri: config.DISCORD_OAUTH_REDIRECT_URI,
-          secret: config.VERIFICATION_SESSION_SECRET,
-          service: registration,
-          getGuild: () =>
-            started && !stopping && storage.isReady()
-              ? client.guilds.cache.get(guildId)
-              : undefined,
-          getLanguage: (id) => storage.getLanguage(guildId, id),
-        })
-      : undefined;
   const entrance: ReturnType<typeof createEntrance> = createEntrance(
     storage.management,
     logging,
     logger,
-    config.ENABLE_TEST_VERIFICATION,
+    false,
     guildId,
-    registrationHttp?.begin ?? discordOAuth?.begin,
-    !!registrationHttp,
   );
   let worker: ReturnType<typeof setInterval> | undefined;
   let reconciling = false;
@@ -157,11 +123,39 @@ async function main() {
       client.isReady() && client.guilds.cache.get(guildId)?.available === true,
     database: storage.isReady(),
   });
+  const synchronization = dashboard
+    ? createPlatformSync(client, guildId)
+    : undefined;
   const app = createHealthApp(status, () => started && !stopping);
-  if (registrationHttp) {
-    app.get(discordCallbackPath, registrationHttp.callback);
-    app.post(registrationPath, registrationBody, registrationHttp.submit);
-  } else if (discordOAuth) app.get(discordCallbackPath, discordOAuth.callback);
+  if (dashboard)
+    app.use(
+      webPath,
+      createWebManagement({
+        config: dashboard,
+        applicationId,
+        guild: () => {
+          const guild = client.guilds.cache.get(guildId);
+          return started &&
+            !stopping &&
+            storage.isReady() &&
+            client.isReady() &&
+            guild?.available
+            ? guild
+            : undefined;
+        },
+        storage,
+
+        entrance,
+        logging,
+        playerDmActions: config.PLAYER_DM_ACTIONS,
+        automatic,
+        management,
+        announcements: createAnnouncements(storage.management, auditDelivery),
+        status,
+        ...(synchronization ? { synchronization } : {}),
+        logger,
+      }),
+    );
   const server = createServer(app);
   function emit(guild: Guild, event: LogEvent) {
     if (!started || stopping || guild.id !== guildId || !storage.isReady())
@@ -213,15 +207,20 @@ async function main() {
     storage.setLanguage,
     logger,
     automatic,
-    registration,
   );
   const route = createInteractionRouter({
     guildId,
     logger,
     management,
     panel,
-    entrance,
-    registrationEnabled: !!registrationHttp,
+    registrationEnabled: false,
+    platformAccess: (guild, user) =>
+      createPlatformDirectory(storage.management.db).access(
+        platform ?? {},
+        guild,
+        user,
+        "bot",
+      ),
     record(event) {
       const guild = client.guilds.cache.get(guildId);
       if (guild) emit(guild, event);
@@ -333,7 +332,6 @@ async function main() {
           logging.drain(guild),
           auditDelivery.drain(guild),
           automatic.cleanup(),
-          registration?.worker(guild),
         ]).then((results) => {
           for (const result of results)
             if (result.status === "rejected")
@@ -382,31 +380,6 @@ async function main() {
       tick();
     }
     logger.info({ guildId }, "Discord Gateway ready");
-  });
-  function runVerification(task: Promise<void>) {
-    const handled = task.catch(() =>
-      logger.warn("Verification member event failed"),
-    );
-    inFlight.add(handled);
-    void handled.finally(() => inFlight.delete(handled));
-  }
-  client.on(Events.GuildMemberAdd, (target) => {
-    if (started && !stopping && registration && storage.isReady())
-      runVerification(registration.rejoin(target.guild, target));
-  });
-  client.on(Events.GuildMemberUpdate, (before, after) => {
-    if (
-      started &&
-      !stopping &&
-      registration &&
-      storage.isReady() &&
-      !before.partial
-    )
-      runVerification(registration.removedRole(before, after));
-  });
-  client.on(Events.GuildMemberRemove, (target) => {
-    if (started && !stopping && registration && storage.isReady())
-      runVerification(registration.departed(target));
   });
   client.on(Events.InteractionCreate, (interaction) => {
     if (!started || stopping) return;

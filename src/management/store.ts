@@ -19,6 +19,7 @@ import {
   rolePolicies,
   staffPolicies,
 } from "../db/management.js";
+import { auditCorrelation } from "./audit-context.js";
 
 export type Operation = typeof operations.$inferSelect;
 export type Assignment = typeof assignments.$inferSelect;
@@ -249,7 +250,13 @@ export function createManagementStore(db: NodePgDatabase) {
         .limit(10);
     },
     async audit(values: Audit) {
-      const [row] = await db.insert(auditEvents).values(values).returning();
+      const [row] = await db
+        .insert(auditEvents)
+        .values({
+          ...values,
+          correlationId: values.correlationId ?? auditCorrelation.getStore(),
+        })
+        .returning();
       return row;
     },
     async destination(guildId: string, category: string) {

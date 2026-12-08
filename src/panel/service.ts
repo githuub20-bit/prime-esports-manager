@@ -1,4 +1,8 @@
 import {
+  applicationDecision,
+  webAccessContext,
+} from "../management/web-access-context.js";
+import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -202,6 +206,7 @@ export function createManagerPanel(
     const ids =
       "cache" in actor.roles ? [...actor.roles.cache.keys()] : actor.roles;
     const allowed = (capability: Capability) =>
+      applicationDecision(guild.id, interaction.user.id, capability) ??
       permitted(
         interaction.user.id === guild.ownerId,
         permissions.has(P.Administrator),
@@ -219,6 +224,11 @@ export function createManagerPanel(
     view: PanelView,
     allowed: (capability: Capability) => boolean,
   ) {
+    if (
+      webAccessContext.getStore() &&
+      ["entrance", "verification", "staff"].includes(view)
+    )
+      return false;
     const policy = viewPolicies[view];
     return !policy || policy.some(allowed);
   }

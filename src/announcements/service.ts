@@ -273,8 +273,16 @@ export function createAnnouncements(
         .limit(historyPageSize + 1)
         .offset(page * historyPageSize);
     },
-    async historyDetail(guild: Guild, actorId: string, id: string) {
-      const actor = await authorize(guild, actorId, "announcement.history");
+    async historyDetail(
+      guild: Guild,
+      actorId: string,
+      id: string,
+      capability:
+        | "announcement.history"
+        | "announcement.edit"
+        | "announcement.delete" = "announcement.history",
+    ) {
+      const actor = await authorize(guild, actorId, capability);
       requireCondition(uuidPattern.test(id), "invalid");
       const [row] = await db
         .select()

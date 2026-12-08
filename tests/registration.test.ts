@@ -452,11 +452,11 @@ describe("automatic verification", () => {
       const files = readMigrationFiles({
         migrationsFolder: fileURLToPath(new URL("../drizzle", import.meta.url)),
       });
-      const current = files.at(-1)!;
+      const current = files[6]!;
       await local.exec(
         "create role prime_bot; create schema drizzle; create table drizzle.__drizzle_migrations (id serial primary key, hash text not null, created_at bigint)",
       );
-      for (const migration of files.slice(0, -1)) {
+      for (const migration of files.slice(0, 6)) {
         await local.exec(migration.sql.join("\n"));
         await local.query(
           "insert into drizzle.__drizzle_migrations (hash,created_at) values ($1,$2)",

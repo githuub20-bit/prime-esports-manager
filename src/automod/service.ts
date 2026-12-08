@@ -1,3 +1,4 @@
+import { applicationDecision } from "../management/web-access-context.js";
 import {
   MessageType,
   PermissionFlagsBits as P,
@@ -479,13 +480,15 @@ export function createAutoModeration(
       const staff = await authorize(guild, actor, "automod.view");
       const { revision, policy } = await repo.load();
       const { staff: policies } = await store.policies(guildId);
-      const canReadWords = permitted(
-        staff.id === guild.ownerId,
-        staff.permissions.has(P.Administrator),
-        new Set(staff.roles.cache.keys()),
-        policies,
-        "automod.words",
-      );
+      const canReadWords =
+        applicationDecision(guild.id, staff.id, "automod.words") ??
+        permitted(
+          staff.id === guild.ownerId,
+          staff.permissions.has(P.Administrator),
+          new Set(staff.roles.cache.keys()),
+          policies,
+          "automod.words",
+        );
       return {
         revision,
         policy: canReadWords ? policy : { ...policy, words: [] },

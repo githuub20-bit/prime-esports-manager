@@ -23,6 +23,8 @@ export const capabilities = [
   "moderation.read",
   "moderation.member",
   "moderation.channel",
+  "channels.read",
+  "channels.manage",
   "audit.read",
   "configure",
   ...announcementCapabilities,

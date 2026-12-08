@@ -50,6 +50,13 @@ GRANT UPDATE (nickname, username, source, official_account_id, status, joined_at
   ON prime_manager.verification_registrations TO prime_bot;
 GRANT UPDATE (enabled) ON prime_manager.verification_settings TO prime_bot;
 GRANT UPDATE (key, phase, expires_at, created_at), DELETE ON prime_manager.verification_sessions TO prime_bot;
+GRANT SELECT, INSERT, DELETE ON prime_manager.web_auth_records TO prime_bot;
+GRANT SELECT, INSERT, DELETE ON prime_manager.web_member_policies TO prime_bot;
+GRANT UPDATE (allowed) ON prime_manager.web_member_policies TO prime_bot;
+GRANT SELECT, INSERT ON prime_manager.platform_staff TO prime_bot;
+GRANT UPDATE (title, role_id, status, web, bot, expires_at, note, first_login_at, last_login_at) ON prime_manager.platform_staff TO prime_bot;
+GRANT SELECT, INSERT, DELETE ON prime_manager.platform_staff_roles TO prime_bot;
+GRANT UPDATE (name, description, color, grants) ON prime_manager.platform_staff_roles TO prime_bot;
 
 -- DELETE is limited to expirable passive logs, saved templates and short-lived verification sessions.
 -- Case numbering uses the guild_settings row. UUIDs use gen_random_uuid().

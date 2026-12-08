@@ -13,4 +13,9 @@ id_ed25519
 node_modules/
 dist/
 coverage/
+.next/
+test-results/
+playwright-report/
+*.tsbuildinfo
+next-env.d.ts
 *.log

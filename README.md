@@ -2,6 +2,8 @@
 
 Prime eSports Manager provides a test-guild Discord bot for Prime Tanki eSports. It uses Node.js 24 LTS, strict TypeScript, Discord.js v14, Supabase PostgreSQL through Drizzle ORM and node-postgres, and Express for health probes.
 
+See the [web management guide](WEB-MANAGEMENT.md) for local dashboard setup, deployment preparation, and current feature coverage.
+
 ## Local checks
 
 Install Node.js 24.17 or later on the 24.x LTS line. The version used for local verification is in `.node-version`.

@@ -462,7 +462,7 @@ export function createRegistration(
         "confirmationInvalid",
       );
       const staff = await authorize(guild, actor, caps[draft.action]);
-      confirmations.delete(token);
+      requireCondition(confirmations.delete(token), "confirmationInvalid");
       return exclusive(draft.user, async () => {
         const target = await member(guild, draft.user);
         requireCondition(

@@ -2,6 +2,7 @@ import { and, count, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { autoPolicies, incidents } from "../db/automod.js";
 import { auditEvents } from "../db/management.js";
 import type { ManagementStore } from "../management/store.js";
+import { auditCorrelation } from "../management/audit-context.js";
 import { defaults, policySchema, type Policy } from "./policy.js";
 
 export type Incident = typeof incidents.$inferSelect;
@@ -77,6 +78,7 @@ export function repository(store: ManagementStore, guildId: string) {
           category: "automod-config-logs",
           action: "automod.configuration",
           outcome: "saved",
+          correlationId: auditCorrelation.getStore(),
           state: { section, revision: revision + 1 },
         });
         return true;

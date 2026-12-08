@@ -35,6 +35,7 @@ export async function exchangeDiscordIdentity(
   code: string,
   verifier: string,
   request: typeof fetch = fetch,
+  clientSecret?: string,
 ) {
   const token = await request("https://discord.com/api/v10/oauth2/token", {
     method: "POST",
@@ -46,6 +47,7 @@ export async function exchangeDiscordIdentity(
       code,
       redirect_uri: redirectUri,
       code_verifier: verifier,
+      ...(clientSecret ? { client_secret: clientSecret } : {}),
     }),
   });
   if (!token.ok) return;

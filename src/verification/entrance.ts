@@ -378,6 +378,19 @@ export function createEntrance(
   return {
     get,
     testMode,
+    async preview(guildId: string) {
+      const config = await get(guildId);
+      return (["entrance", "verification"] as const).map((slot) => ({
+        slot,
+        embed: entranceMessage(
+          config,
+          slot,
+          "prime-preview",
+          true,
+          selfService,
+        ).embeds[0]!.toJSON(),
+      }));
+    },
     async bindings(guildId: string) {
       return db
         .select()

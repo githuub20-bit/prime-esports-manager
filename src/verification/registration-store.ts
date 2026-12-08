@@ -7,6 +7,7 @@ import {
 } from "../db/verification.js";
 import { auditEvents, guildSettings } from "../db/management.js";
 import type { ManagementStore } from "../management/store.js";
+import { auditCorrelation } from "../management/audit-context.js";
 
 export type Registration = typeof registrations.$inferSelect;
 export interface RegistrationProof {
@@ -51,6 +52,7 @@ export function registrationStore(store: ManagementStore, guildId: string) {
       category: "registration-logs",
       action: "registration." + action,
       outcome: action.endsWith("failed") ? "failed" : "recorded",
+      correlationId: auditCorrelation.getStore(),
       state: {
         registeredNickname: details.nickname ?? null,
         priorNickname: details.before ?? null,

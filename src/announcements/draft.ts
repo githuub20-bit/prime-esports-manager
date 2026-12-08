@@ -45,7 +45,7 @@ export function linkEmoji(value: string) {
   if (unicodeEmoji.test(value)) return { name: value };
 }
 
-const draftSchema = z
+export const draftSchema = z
   .object({
     panelKind: z.enum(["directory", "links"]).optional(),
     type: z.enum(["text", "embed"]),

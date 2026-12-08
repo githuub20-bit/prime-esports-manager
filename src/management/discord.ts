@@ -9,6 +9,7 @@ import {
   type GuildTextBasedChannel,
 } from "discord.js";
 import { permitted, type Capability, type Policy } from "./policy.js";
+import { applicationDecision, webAccessContext } from "./web-access-context.js";
 
 export class Rejection extends Error {
   constructor(
@@ -51,15 +52,17 @@ export async function authorizeStaff(
   capability: Capability,
 ): Promise<GuildMember> {
   const actor = await member(guild, actorId);
+  const decision = applicationDecision(guild.id, actorId, capability);
   requireCondition(
     actor &&
-      permitted(
-        actor.id === guild.ownerId,
-        actor.permissions.has(P.Administrator),
-        new Set(actor.roles.cache.keys()),
-        policies,
-        capability,
-      ),
+      (decision ??
+        permitted(
+          actor.id === guild.ownerId,
+          actor.permissions.has(P.Administrator),
+          new Set(actor.roles.cache.keys()),
+          policies,
+          capability,
+        )),
   );
   return actor;
 }
@@ -176,6 +179,7 @@ export function privateModerationDestination(
     const role = guild.roles.cache.get(overwrite.id);
     if (!role) return false;
     if (role.managed && bot?.roles.cache.has(role.id)) return true;
+    if (webAccessContext.getStore()) return false;
     return permitted(
       false,
       role.permissions.has(P.Administrator),
